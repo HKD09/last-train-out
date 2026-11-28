@@ -69,6 +69,9 @@ export function bakeSurface(renderer, surf, { sizes = [1024, 1024, 512], normal 
     // height is sampled in tile units; scale the slope so it does not depend on resolution
     mat.uniforms.uNormal.value = normal * s / 1024;
     renderer.setRenderTarget(rt); renderer.autoClear = true; renderer.render(scene, _cam);
+    // a render target's texture is freed only with the target: disposing the texture alone does nothing in three.js,
+    // so every stop's baked surfaces stayed on the GPU for the rest of the run (about 150 MB a stop)
+    rt.texture.addEventListener('dispose', () => rt.dispose());
     out.push(rt.texture);
   }
   renderer.setRenderTarget(prevRT); renderer.autoClear = prevAuto;

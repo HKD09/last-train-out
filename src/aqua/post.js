@@ -81,13 +81,24 @@ export class Post {
 // of it: drawn there as solid quads, they left square halos round every hole.
 const NO_SURFACE = new THREE.Color(0.5, 0.5, 0.5); // a normal of (0, 0, 0) once unpacked (the target is half-float: exact)
 const PASSES = [[2, null], [3, null]];
-// A skinned mesh's bones are recomputed and its bone texture uploaded again in every render call that draws it (the floor
-// mirror, the frame, the AO passes), though nothing moves between them. After a render, the skeletons it updated are marked
-// as current for the next call, so each is worked out once a frame.
-let _sk = [], _skN = -1, _skT = 0;
-export function carrySkeletons(renderer, scene) {
-  if (scene.children.length !== _skN || ++_skT > 120) { _skT = 0; _skN = scene.children.length; const set = new Set(); scene.traverse((o) => { if (o.isSkinnedMesh) set.add(o.skeleton); }); _sk = [...set]; }
-  const f = renderer.info.render.frame; for (const k of _sk) if (k.frame === f) k.frame = f + 1;
+// A skinned mesh's bones are worked out by three.js in every render call that draws it (the floor mirror, the frame,
+// the AO pass), and its bone texture is uploaded again each time, in the middle of the pass: on the Mac's GPU an upload
+// there splits the pass (the multisampled target is written out and read back), about 2.5 ms a frame for 22 zombies
+// in the mirror alone. Now each visible skeleton is worked out once a frame, before any pass, its texture uploaded then,
+// and the passes find it current. (Called at the start of the Aqua frame, after the scene's matrices are updated.)
+let _sk = [], _skN = -1, _skT = 0, _frame = 0; const _done = new Set();
+function updateOnce() { if (this._bf === _frame) return; this._bf = _frame; THREE.Skeleton.prototype.update.call(this); }
+export function bonesFirst(renderer, scene) {
+  _frame++;
+  if (scene.children.length !== _skN || ++_skT > 60) { _skT = 0; _skN = scene.children.length; _sk.length = 0; scene.traverse((o) => { if (o.isSkinnedMesh) _sk.push(o); }); }
+  _done.clear();
+  for (const m of _sk) {
+    const k = m.skeleton; if (_done.has(k)) continue;
+    let vis = !!m.parent; for (let p = m.parent; p; p = p.parent) if (!p.visible) { vis = false; break; } // (its zombie is out: any of its levels of detail may be drawn)
+    if (!vis) continue; _done.add(k);
+    if (k.update !== updateOnce) k.update = updateOnce;
+    k.update(); if (k.boneTexture === null) k.computeBoneTexture(); renderer.initTexture(k.boneTexture);
+  }
 }
 function aoExclusions(g, scene, cam) {
   const zMat = new THREE.MeshBasicMaterial({ color: NO_SURFACE, fog: false, toneMapped: false });
@@ -96,12 +107,12 @@ function aoExclusions(g, scene, cam) {
   vmMat.customProgramCacheKey = () => 'ao-far';
   const base = g.renderOverride.bind(g), _c = new THREE.Vector3(), far = [];
   g.renderOverride = (renderer, mat, target, clearColor, clearAlpha) => {
-    carrySkeletons(renderer, scene); base(renderer, mat, target, clearColor, clearAlpha);
+    base(renderer, mat, target, clearColor, clearAlpha);
     if (mat !== g.normalMaterial) return;
     const mask = cam.layers.mask, ac = renderer.autoClear, bg = scene.background, mu = scene.matrixWorldAutoUpdate; renderer.setRenderTarget(target); renderer.autoClear = false; scene.background = null; scene.matrixWorldAutoUpdate = false; // (matrices are this frame's already)
     // zombies beyond 9 m are left out: there they cover a few pixels of the half-size AO picture, and the leak was a near thing
     _c.setFromMatrixPosition(cam.matrixWorld); far.length = 0; for (const o of scene.children) if (o.visible && o.layers.mask === 4 && o.position.distanceToSquared(_c) > 81) { o.visible = false; far.push(o); }
-    for (const [layer, m] of PASSES) { cam.layers.set(layer); scene.overrideMaterial = m || (layer === 2 ? zMat : vmMat); carrySkeletons(renderer, scene); renderer.render(scene, cam); }
+    for (const [layer, m] of PASSES) { cam.layers.set(layer); scene.overrideMaterial = m || (layer === 2 ? zMat : vmMat); renderer.render(scene, cam); }
     for (const o of far) o.visible = true;
     scene.overrideMaterial = null; cam.layers.mask = mask; renderer.autoClear = ac; scene.background = bg; scene.matrixWorldAutoUpdate = mu;
   };

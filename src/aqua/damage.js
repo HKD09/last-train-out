@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { RNG } from '../util.js';
 import { patchMaterial, LAYER_NOMIRROR } from './shading.js';
 import { KIT_LIGHTS } from './station.js';
+import { letCanvasGo } from './signs.js';
 
 // ---------------------------------------------------------------- the blast atlas: 2 x 2 cells
 //   [0] web of cracks with a crushed centre   [1] slab broken away (bedding showing), A   [2] the same, B   [3] floor crater
@@ -76,7 +77,7 @@ function blastAtlas() {
   for (let y = 1; y < S - 1; y++) for (let x = 1; x < S - 1; x++) { const hx = (H[y * S + x + 1] - H[y * S + x - 1]) * 0.5, hy = (H[(y + 1) * S + x] - H[(y - 1) * S + x]) * 0.5; let nx = -hx * k, ny = hy * k, nz = 1; const l = Math.hypot(nx, ny, nz); const o = (y * S + x) * 4; d[o] = (nx / l * 0.5 + 0.5) * 255; d[o + 1] = (ny / l * 0.5 + 0.5) * 255; d[o + 2] = (nz / l * 0.5 + 0.5) * 255; }
   nn.putImageData(img, 0, 0);
   const tex = (cv, srgb) => { const t = new THREE.CanvasTexture(cv); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 8; return t; };
-  _atlas = { map: tex(col, true), rough: tex(rough, false), normal: tex(nrm, false) };
+  _atlas = { map: tex(col, true), rough: tex(rough, false), normal: tex(nrm, false) }; for (const t of Object.values(_atlas)) { t.userData.shared = true; t.onUpdate = letCanvasGo; } // (once for the run; the canvases go once uploaded)
   return _atlas;
 }
 let _soot = null;
@@ -86,7 +87,7 @@ function sootTex() { // a soft-edged soot burst with streaks thrown out from the
   const g = c.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2); g.addColorStop(0, 'rgba(6,5,4,0.92)'); g.addColorStop(0.32, 'rgba(10,9,8,0.78)'); g.addColorStop(0.62, 'rgba(16,14,12,0.34)'); g.addColorStop(0.9, 'rgba(18,16,14,0.05)'); g.addColorStop(1, 'rgba(18,16,14,0)'); c.fillStyle = g; c.fillRect(0, 0, S, S);
   for (let i = 0; i < 70; i++) { const a = rng.f(0, 6.283), len = S * rng.f(0.22, 0.48); c.save(); c.translate(S / 2, S / 2); c.rotate(a); const gl = c.createLinearGradient(0, 0, len, 0); gl.addColorStop(0, 'rgba(6,5,4,0.55)'); gl.addColorStop(1, 'rgba(6,5,4,0)'); c.fillStyle = gl; c.beginPath(); c.moveTo(0, -S * rng.f(0.01, 0.03)); c.lineTo(len, 0); c.lineTo(0, S * rng.f(0.01, 0.03)); c.fill(); c.restore(); }
   c.globalCompositeOperation = 'destination-out'; for (let i = 0; i < 900; i++) { const a = rng.f(0, 6.283), rr = S * rng.f(0.2, 0.5), x = S / 2 + Math.cos(a) * rr, y = S / 2 + Math.sin(a) * rr, w = rng.f(2, 9), gg = c.createRadialGradient(x, y, 0, x, y, w); gg.addColorStop(0, `rgba(0,0,0,${rng.f(0.15, 0.4).toFixed(2)})`); gg.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = gg; c.fillRect(x - w, y - w, w * 2, w * 2); } // (soft flecks of clean wall in the soot, not squares)
-  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; _soot = t; return t;
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.userData.shared = true; t.onUpdate = letCanvasGo; _soot = t; return t;
 }
 function mats(S) {
   if (S.aqua.damageMats) return S.aqua.damageMats;
@@ -146,7 +147,8 @@ function project(S, p, n, w, h, d, rot, uv, mat, { layer = 0, onlyFloor = null, 
     S.group.add(mesh); S.disposables.push(geo); e = { mesh, pos: [], nor: [], uv: [] }; B.set(key, e);
   }
   e.pos = e.pos.concat(pos); e.nor = e.nor.concat(nor); e.uv = e.uv.concat(uvs);
-  const geo = e.mesh.geometry; geo.setAttribute('position', new THREE.Float32BufferAttribute(e.pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(e.nor, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(e.uv, 2));
+  const geo = e.mesh.geometry; geo.dispose(); // (frees the last blast's buffers on the GPU: swapping attributes alone leaves them behind)
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(e.pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(e.nor, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(e.uv, 2));
   return e.mesh;
 }
 
@@ -225,8 +227,9 @@ export function bulletWear(game, hit, finish) {
   const M = mats(S), floor = hit.normal.y > 0.7 && hit.point.y < 0.05, sz = n === 5 ? 0.2 + Math.random() * 0.1 : 0.34 + Math.random() * 0.12;
   project(S, hit.point, hit.normal, sz, sz * (0.75 + Math.random() * 0.4), 0.2, Math.random() * 6.28, BC(1 + (Math.random() * 2 | 0)), M.blast, { layer: floor ? LAYER_NOMIRROR : 0, onlyFloor: floor ? true : null });
   const col = stoneCol(S, floor).clone(), lp = _l.set(hit.point.x, hit.point.y, hit.point.z - gz);
-  for (let i = 0; i < (n === 5 ? 2 : 4); i++) { const s = sz * (0.25 + Math.random() * 0.3); game.fx.piece('plank', lp, hit.normal, 1.5 + Math.random() * 1.5, _v.set(s, 0.016 + Math.random() * 0.01, s * (0.6 + Math.random() * 0.5)), col, 0.85 + Math.random() * 0.2); }
-  game.fx.rubble(lp, hit.normal, col, 6, 2.4, 0.8); game.fx.dust(hit.point, 3, 0.8, col.r * 0.8);
+  // what comes away: a flake or two of the slab (thin, a few centimetres) and grit; no stones
+  for (let i = 0; i < (n === 5 ? 1 : 2); i++) { const s = sz * (0.12 + Math.random() * 0.16); game.fx.piece('plank', lp, hit.normal, 1.5 + Math.random() * 1.5, _v.set(s, 0.008 + Math.random() * 0.006, s * (0.6 + Math.random() * 0.5)), col, 0.85 + Math.random() * 0.2); }
+  if (game.fx.chips) game.fx.chips(lp, hit.normal, col, n === 5 ? 8 : 14); game.fx.dust(hit.point, 3, 0.8, col.r * 0.8);
   game.audio.play('tile_break', { pos: hit.point, vol: 0.8, gap: 0.05 });
   return true;
 }

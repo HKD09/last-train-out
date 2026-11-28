@@ -156,7 +156,7 @@ export async function buildPlatform(renderer, parent, theme, { length = 72, cent
     dispose() {
       const seen = new Set();
       root.traverse((o) => { if (o.geometry) o.geometry.dispose(); const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []; for (const m of ms) if (!seen.has(m)) { seen.add(m); for (const k of ['map', 'normalMap', 'roughnessMap', 'emissiveMap', 'alphaMap', 'aoMap']) if (m[k] && !seen.has(m[k])) { seen.add(m[k]); m[k].dispose(); } m.dispose(); } });
-      for (const T of [floor.textures, ...Object.values(M.textures)]) if (T) for (const t of [T.map, T.normalMap, T.ormMap]) if (t && !seen.has(t)) t.dispose();
+      for (const T of [floor.textures, ...Object.values(M.textures)]) if (T) for (const t of [T.map, T.normalMap, T.ormMap, T.foot]) if (t && !seen.has(t)) t.dispose();
       for (const t of ceil.textures || []) t.dispose();
       lights.tex.dispose(); if (st.env) st.env.dispose();
       if (root.parent) root.parent.remove(root);

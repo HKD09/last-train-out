@@ -311,7 +311,18 @@ export async function buildAquaStation(ctx, cfg, { spread = true } = {}) {
     if (x < XN - 0.05) return { x0: XN - TRACK.wall + 0.2, x1: XN - 0.15, z0: -hl - 18, z1: hl + 18, ground: () => PIT_Y + 0.12 };
     if (x > PW + 0.05) return { x0: PW + 0.15, x1: PW + TRACK.wall - 0.2, z0: -hl - 13, z1: hl + 13, ground: () => PIT_Y + 0.12 };
     const nO = openAt(-1, z), fO = openAt(1, z);
-    return { x0: nO ? XN - TRACK.wall + 0.2 : XN + 0.22, x1: fO ? PW + TRACK.wall - 0.2 : PW - 0.22, z0: -hl + 0.32, z1: hl - 0.32, ground: (px) => (px < XN - 0.1 || px > PW + 0.1 ? PIT_Y + 0.12 : 0) };
+    // a body is kept out of the columns, the stair core and the furniture as well as off the edges: each point is pushed
+    // out of any collider it ends up in, the short way, and loses its speed into it (else a body thrown by a shotgun
+    // blast went straight into the column behind and lay inside it, out of sight)
+    const near = S.colliders.filter((c) => c.x1 > x - 4.5 && c.x0 < x + 4.5 && c.z1 > z - 4.5 && c.z0 < z + 4.5);
+    const push = (a, r, o) => {
+      for (const c of near) {
+        if (a.x <= c.x0 - r || a.x >= c.x1 + r || a.z <= c.z0 - r || a.z >= c.z1 + r) continue;
+        const dx0 = a.x - (c.x0 - r), dx1 = c.x1 + r - a.x, dz0 = a.z - (c.z0 - r), dz1 = c.z1 + r - a.z, m = Math.min(dx0, dx1, dz0, dz1);
+        if (m === dx0) { a.x = c.x0 - r; o.x = a.x; } else if (m === dx1) { a.x = c.x1 + r; o.x = a.x; } else if (m === dz0) { a.z = c.z0 - r; o.z = a.z; } else { a.z = c.z1 + r; o.z = a.z; }
+      }
+    };
+    return { x0: nO ? XN - TRACK.wall + 0.2 : XN + 0.22, x1: fO ? PW + TRACK.wall - 0.2 : PW - 0.22, z0: -hl + 0.32, z1: hl - 0.32, ground: (px) => (px < XN - 0.1 || px > PW + 0.1 ? PIT_Y + 0.12 : 0), push };
   };
   // ways up from each track: jammed doorways and broken panes (live: the player's stray shots add to them)
   S.openings = (side) => {
@@ -333,7 +344,15 @@ export async function buildAquaStation(ctx, cfg, { spread = true } = {}) {
   // (a rocket's damage to the station: damage.js blast, called from the game's explode)
   S.dispose = () => {
     st.dispose();
-    group.traverse((o) => { if (o.geometry && o.geometry !== paneGeo) o.geometry.dispose(); });
+    // the kit's own dispose reaches only what is still in the kit: the hanging signs, the furniture's faces and the
+    // belongings (props, lifted out of it) kept their textures on the GPU for the rest of the run (about 35 MB a stop).
+    // Every texture on a material here goes now, except the few made once for the whole run (userData.shared) and the
+    // texture library's, which looks after its own.
+    const seenT = new Set();
+    group.traverse((o) => {
+      if (o.geometry && o.geometry !== paneGeo) o.geometry.dispose();
+      if (o.material) for (const m of [].concat(o.material)) for (const k in m) { const t = m[k]; if (t && t.isTexture && !seenT.has(t)) { seenT.add(t); if (!t.userData.shared && !t.userData.lib) t.dispose(); } }
+    });
     paneGeo.dispose(); for (const d of S.disposables) d.dispose();
     if (group.parent) group.parent.remove(group);
   };

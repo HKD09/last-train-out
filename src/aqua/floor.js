@@ -151,5 +151,5 @@ export function buildFloor(renderer, theme, lights, { z0, z1, cols, core }) {
   const geo = new THREE.PlaneGeometry(P.width, z1 - z0); geo.rotateX(-Math.PI / 2); geo.translate(0, 0, (z0 + z1) / 2);
   const mesh = new THREE.Mesh(geo, mat); mesh.receiveShadow = true; mesh.layers.set(LAYER_NOMIRROR); mesh.name = 'floor';
   mesh.matrixAutoUpdate = false; mesh.updateMatrix();
-  return { mesh, mat, textures: gran };
+  return { mesh, mat, textures: { ...gran, foot: uniforms.fFoot.value } };
 }

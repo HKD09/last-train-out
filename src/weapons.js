@@ -229,7 +229,7 @@ function buildModels(M) {
 }
 
 const _v = new THREE.Vector3(), _d = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3(), _o = new THREE.Vector3(), _q = new THREE.Quaternion();
-const VM_SCALE = 0.22;
+const VM_SCALE = 0.22, _cw = new THREE.Vector3();
 const LH_MAG = [-0.03, -0.3, 0.1, -0.15, -0.75, H, 0.95, 0.95, 0.8]; // left fist holding a magazine upright, low and out of view
 
 export class Weapons {
@@ -460,9 +460,12 @@ export class Weapons {
       }
       if (anyHit) this.hits++;
       this.bloom = Math.min(0.045, this.bloom + w.bloom);
-      const ep = m.ejectObj.getWorldPosition(new THREE.Vector3());
+      // the gun is drawn as a miniature close to the eye (VM_SCALE); a full-size casing thrown from its miniature port showed
+      // as a big block beside the gun for a frame. On the Aqua Line it leaves from where the port appears to be at full size
+      const full = (v) => (g.aquaPatch ? v.sub(_cw.setFromMatrixPosition(cam.matrixWorld)).multiplyScalar(1 / VM_SCALE).add(_cw) : v);
+      const ep = full(m.ejectObj.getWorldPosition(new THREE.Vector3()));
       if (w.id !== 'shotgun') { this.slideT = 0.09; g.fx.shell(ep, new THREE.Vector3().copy(_r).multiplyScalar(1.4 + Math.random()).addScaledVector(_u, 1.5 + Math.random()).addScaledVector(_d, Math.random() - 0.6).add(player.vel), w.id === 'rifle' ? 1.2 : 1, 0); }
-      else if (s.mag > 0 || s.reserve > 0) { this.pumpT = 0.42; this.cool = Math.max(this.cool, 0.55); setTimeout(() => { if (g.running) { g.audio.play('pump', { vol: 0.7 }); g.fx.shell(m.ejectObj.getWorldPosition(new THREE.Vector3()), new THREE.Vector3(1.6, 1.4, 0).applyQuaternion(cam.quaternion).add(player.vel), 1.9, 1); } }, 210); }
+      else if (s.mag > 0 || s.reserve > 0) { this.pumpT = 0.42; this.cool = Math.max(this.cool, 0.55); setTimeout(() => { if (g.running) { g.audio.play('pump', { vol: 0.7 }); g.fx.shell(full(m.ejectObj.getWorldPosition(new THREE.Vector3())), new THREE.Vector3(1.6, 1.4, 0).applyQuaternion(cam.quaternion).add(player.vel), 1.9, 1); } }, 210); }
       // a wisp of smoke from the barrel
       g.fx.alpha.add(mz.x, mz.y, mz.z, _d.x * 0.5, 0.35, _d.z * 0.5, 0.9, 0.03, 0.22, 0.7, 0.7, 0.7, 0.18, -0.2, 1.2);
     }

@@ -35,7 +35,8 @@ export class Hud {
   flashAmmo() { this.ammoFlash = 0.4; }
   update(dt) {
     const g = this.game, p = g.player, w = g.weapons;
-    const hp = Math.ceil(p.health); this.set('hp-n', hp); if (this.cache.hpw !== hp) { this.cache.hpw = hp; const f = $('#hp-fill'); f.style.width = hp + '%'; f.style.background = hp > 50 ? '#e9e6da' : hp > 25 ? '#e3a008' : '#d01c1c'; }
+    // health as a share of the most it can be, 0-100: the bar never leaves its box
+    const hp = Math.max(0, Math.min(100, Math.ceil(100 * p.health / (p.maxHealth || 100)))); this.set('hp-n', hp); if (this.cache.hpw !== hp) { this.cache.hpw = hp; const f = $('#hp-fill'); f.style.width = hp + '%'; f.style.background = hp > 50 ? '#e9e6da' : hp > 25 ? '#e3a008' : '#d01c1c'; }
     const def = w.def, st = w.st; this.set('w-name', def.name); this.set('am-mag', st.mag); this.set('am-res', '/ ' + (st.reserve === Infinity ? '∞' : st.reserve));
     if (this.cache.cur !== w.cur) { this.cache.cur = w.cur; [...this.slots.children].forEach((c, i) => c.classList.toggle('on', i === w.cur)); }
     const key = w.state.map((s) => (s.mag + (s.reserve === Infinity ? 1 : s.reserve) > 0 ? 1 : 0)).join(''); if (this.cache.empt !== key) { this.cache.empt = key; [...this.slots.children].forEach((c, i) => c.classList.toggle('empty', key[i] === '0')); }

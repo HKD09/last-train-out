@@ -46,6 +46,7 @@ export const U = {
   aquaOccA: { value: Array.from({ length: NOCC }, () => new THREE.Vector4()) }, aquaOccB: { value: Array.from({ length: NOCC }, () => new THREE.Vector4()) }, aquaOccN: { value: 0 },
   aquaVoidAmb: { value: new THREE.Color(0.012, 0.013, 0.015) }, aquaSpill: { value: 0.45 }, aquaVMFill: { value: new THREE.Color(0, 0, 0) }, aqRip: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) }, aqTime: { value: 0 },
   aquaGlassSee: { value: 0 }, // 1 while the eye is inside a lit train car: the platform glass a metre away is see-through from there
+  aquaGlassSpec: { value: new THREE.Vector3(0.16, 0.025, 0.22) }, // the ordinary lights' highlight on glass: least roughness, gain, ceiling (GLASS_PHYSICAL)
   aquaGlassRefl: { value: 2.0 }, // tinted door glass carries a reflective coating: about twice plain glass (aquaVMFill: fill on the gun and hands in the dark, torch spill and emergency light)
 };
 
@@ -312,6 +313,14 @@ if (!THREE.ShaderChunk.lights_physical_pars_fragment.includes(WRAP_DIFFUSE)) con
 const WRAP_PHYSICAL = THREE.ShaderChunk.lights_physical_pars_fragment.replace(WRAP_DIFFUSE,
   'reflectedLight.directDiffuse += saturate( ( dot( geometryNormal, directLight.direction ) + AQUA_WRAP ) / ( 1.0 + AQUA_WRAP ) ) * directLight.color * BRDF_Lambert( material.diffuseColor );');
 
+// Glass: the ordinary lights' highlight (the torch above all, which sits at the eye, so its reflection lands where the
+// player looks) as a soft glow, not a pin-sharp point blown out into a hard white square: a broader lobe, then
+// compressed towards a ceiling. The strips' own reflections (aquaStrips) and the environment are unchanged.
+const GLASS_SPEC = 'reflectedLight.directSpecular += irradiance * BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, material );';
+if (!THREE.ShaderChunk.lights_physical_pars_fragment.includes(GLASS_SPEC)) console.warn('aqua glass: three.js lights_physical_pars_fragment changed; the torch on glass is not softened');
+const GLASS_PHYSICAL = 'uniform vec3 aquaGlassSpec;\n' + THREE.ShaderChunk.lights_physical_pars_fragment.replace(GLASS_SPEC,
+  '{ PhysicalMaterial aqM = material; aqM.roughness = max( material.roughness, aquaGlassSpec.x ); vec3 aqS = irradiance * BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, aqM ) * aquaGlassSpec.y; reflectedLight.directSpecular += aqS / ( 1.0 + aqS / aquaGlassSpec.z ); }');
+
 // ------------------------------------------------------------------------------------------------
 // The patcher. opts:
 //   strips: diffuse gain of the strip light (0 = none), spec: specular gain (0 = none; specExpr: a GLSL expression instead),
@@ -340,6 +349,7 @@ export function patchMaterial(mat, lights, opts = {}) {
       pars += STRIP_PARS + OCC_PARS + MIRROR_PARS;
       fs = fs.replace('#include <envmap_physical_pars_fragment>', ENV_PARS(o.env, o.envK ?? 1));
       if (o.wrap) fs = fs.replace('#include <lights_physical_pars_fragment>', WRAP_PHYSICAL);
+      else if (o.glass) fs = fs.replace('#include <lights_physical_pars_fragment>', GLASS_PHYSICAL);
       // ENV_PARS uses vAquaWorld, which must be declared before it
       fs = fs.replace('#include <common>', '#include <common>\nvarying vec3 vAquaWorld; uniform vec3 aquaOrigin;\n');
       pars = pars.replace('varying vec3 vAquaWorld;\n', '');

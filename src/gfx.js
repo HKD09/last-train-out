@@ -5,7 +5,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { Post, carrySkeletons } from './aqua/post.js';
+import { Post, bonesFirst } from './aqua/post.js';
 import { FloorMirror } from './aqua/mirror.js';
 import { U as AQUA_U } from './aqua/shading.js';
 
@@ -20,7 +20,7 @@ import { U as AQUA_U } from './aqua/shading.js';
 export const AQUA_Q = {
   low: { msaa: 0, ao: false, aoScale: 0.5, mScale: 0.35, mSamples: 0, bloom: false },
   medium: { msaa: 2, ao: false, aoScale: 0.5, mScale: 0.5, mSamples: 2, bloom: true },
-  high: { msaa: 4, ao: true, aoScale: 0.5, mScale: 0.42, mSamples: 4, bloom: true },
+  high: { msaa: 4, ao: true, aoScale: 0.5, mScale: 0.21, mSamples: 4, bloom: true }, // (floor mirror at a fifth of the width: its blur follows its size, and side by side with 0.42 the floor reads the same)
   ultra: { msaa: 4, ao: true, aoScale: 0.75, mScale: 0.75, mSamples: 4, bloom: true },
 };
 export const QUALITY = {
@@ -92,7 +92,11 @@ export class Gfx {
   }
   // switch to the Aqua Line pipeline: planar floor mirror, MSAA scene pass, GTAO, bloom, then the game's own final pass
   enableAqua() {
-    this.aqua = true; for (const k of this.lights.key) k.userData.aquaShadow = 1024; this.camera.layers.enable(1); this.camera.layers.enable(2); this.camera.layers.enable(3); // 1 no-mirror, 2 zombies, 3 view model
+    this.aqua = true; this.mirrorEvery = 1; for (const k of this.lights.key) k.userData.aquaShadow = 1024; this.camera.layers.enable(1); this.camera.layers.enable(2); this.camera.layers.enable(3); // 1 no-mirror, 2 zombies, 3 view model
+    // every light on every layer: the AO pass draws the zombies and the gun with cameras on layers 2 and 3 only, which saw
+    // no lights; the light count changing between render calls made three.js look up the program of every lit material
+    // again in the next pass (about 1.5 ms of the main thread a frame, most of it in the floor mirror)
+    const L = this.lights; for (const l of [...L.all, ...L.train, ...L.fx, ...L.tunnel, L.hemi, L.flash, L.head]) l.layers.enableAll();
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     if (this.composer) { this.composer.renderTarget1.dispose(); this.composer.renderTarget2.dispose(); this.composer = null; } if (this.bloom) { this.bloom.dispose(); this.bloom = null; }
     this.setQuality(this.qualityName);
@@ -138,7 +142,7 @@ export class Gfx {
   resize() {
     const w = window.innerWidth, h = window.innerHeight; this.ratio = this.effRatio();
     this.renderer.setPixelRatio(this.ratio); this.renderer.setSize(w, h, false);
-    if (this.aqua) { if (this.post) this.post.setSize(w, h); if (this.mirror) { const b = this.renderer.getDrawingBufferSize(new THREE.Vector2()); this.mirror.setSize(b.x, b.y); } }
+    if (this.aqua) { if (this.post) this.post.setSize(w, h); if (this.mirror) { const b = this.renderer.getDrawingBufferSize(new THREE.Vector2()); this.mirror.setSize(b.x, b.y); this.mirrorFresh = false; } }
     else { this.composer.setPixelRatio(this.ratio); this.composer.setSize(w, h); }
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
   }
@@ -156,6 +160,27 @@ export class Gfx {
     this.scene.environment = envOld;
     return env; // WebGLRenderTarget; use env.texture
   }
+  // shadow casters the floor mirror's camera does not see (the torch's shadows are drawn in the first pass of a frame, the
+  // mirror's, which leaves them out; a frame without a mirror pass leaves them out too)
+  noMirrorCasters() {
+    const sc = this.scene; if (sc.children.length !== this._nmN || ++this._nmT > 120) { this._nmT = 0; this._nmN = sc.children.length; const mm = this.mirror.cam.layers.mask, L = this._nmL = []; sc.traverse((o) => { if (o.isMesh && o.castShadow && !(o.layers.mask & mm)) L.push(o); }); }
+    return this._nmL;
+  }
+  // compileAsync as the frame will draw it: three picks a program by where it renders (the Aqua Line's scene pass goes to a
+  // half-float target: linear, no tone mapping), so compiling with the canvas bound made programs the frame never uses
+  // and each first draw then compiled again, waiting on the driver (100-200 ms on a ride)
+  compileAsync(obj, scene = this.scene) {
+    const R = this.renderer, rt = this.post && this.post.sceneRT, prev = R.getRenderTarget();
+    if (rt) R.setRenderTarget(rt); try { return R.compileAsync(obj, this.camera, scene); } finally { if (rt) R.setRenderTarget(prev); }
+  }
+  // the same, for a whole station: the programs handed to the driver now (it compiles them in the background), then a
+  // number of frames left for it rather than asking after every program each frame (three's compileAsync does, and on a
+  // ride those questions, each a round trip to the GPU process, came to 100 ms)
+  async compileQuiet(obj, scene = this.scene, frames = 45) {
+    const R = this.renderer, rt = this.post && this.post.sceneRT, prev = R.getRenderTarget();
+    if (rt) R.setRenderTarget(rt); try { R.compile(obj, this.camera, scene); } finally { if (rt) R.setRenderTarget(prev); }
+    for (let i = 0; i < frames; i++) await new Promise((r) => requestAnimationFrame(r));
+  }
   setEnv(env) { if (this.envRT && this.envRT !== env) this.envRT.dispose(); this.envRT = env; this.scene.environment = env ? env.texture : null; }
   render(time) {
     this.frameNo = (this.frameNo || 0) + 1; const sm = this.renderer.shadowMap; sm.autoUpdate = true;
@@ -165,8 +190,17 @@ export class Gfx {
     K[b].shadow.autoUpdate = false; K[b].shadow.needsUpdate = K[b].intensity > 0 && K[b].shadow.intensity > 0.02 && this.frameNo % (every * 2) === 1;
     this.final.uniforms.uTime.value = time;
     if (this.aqua) {
-      if (this.mirrorOn) { if (this.onMirror) this.onMirror(true); this.mirror.render(this.camera); if (this.onMirror) this.onMirror(false); carrySkeletons(this.renderer, this.scene); } else AQUA_U.aquaMirrorOn.value = 0; // onMirror: the zombies draw lighter in the reflection; their bones, worked out for the mirror, serve the frame too
+      // the scene's matrices once for the frame (three.js would redo them in every render call: mirror, frame, AO), then
+      // every visible skeleton's bones, uploaded before any pass begins
+      const sc = this.scene, mu = sc.matrixWorldAutoUpdate; let skip = null; sc.updateMatrixWorld(); sc.matrixWorldAutoUpdate = false; bonesFirst(this.renderer, sc);
+      try {
+      // the floor's reflection: every frame, or every other frame when the safety net asks (mirrorEvery 2: the picture in the
+      // floor keeps its place, being projected from where it was drawn; only what moves in it updates 30 times a second)
+      if (this.mirrorOn && (this.mirrorEvery !== 2 || this.frameNo % 2 === 0 || !this.mirrorFresh)) { if (this.onMirror) this.onMirror(true); this.mirror.render(this.camera); if (this.onMirror) this.onMirror(false); this.mirrorFresh = true; this.mirrorLit = AQUA_U.aquaMirrorOn.value; } // onMirror: the zombies draw lighter in the reflection
+      else if (this.mirrorOn) { AQUA_U.aquaMirrorOn.value = this.mirrorLit; skip = this.noMirrorCasters(); for (const o of skip) { o.userData.cs = o.castShadow; o.castShadow = false; } } // (the torch's shadows, drawn in the frame's pass instead, keep the mirror pass's casters)
+      else { AQUA_U.aquaMirrorOn.value = 0; this.mirrorFresh = false; }
       this.post.render(); this.final.render(this.renderer, null, this.post.outRT);
+      } finally { sc.matrixWorldAutoUpdate = mu; if (skip) for (const o of skip) o.castShadow = o.userData.cs; }
       return;
     }
     this.composer.render();

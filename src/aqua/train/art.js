@@ -187,7 +187,7 @@ export function interiorAtlas(stops) {
 // on the other side, and dark (broken or unpowered). setNext() redraws.
 export class DoorDisplay {
   constructor() {
-    this.W = 1536; this.RH = 256; this.c = cv(this.W, this.RH * 4); this.x = this.c.getContext('2d'); this.texture = tex(this.c, { mips: true });
+    this.W = 1536; this.RH = 256; this.c = cv(this.W, this.RH * 4); this.x = this.c.getContext('2d'); this.texture = tex(this.c, { mips: true, keep: true });
     this.state = { next: 23, here: 22, dir: -1, side: 1, terminus: 0, msg: '' };
     this.draw();
   }
@@ -244,7 +244,7 @@ export class DoorDisplay {
 export class DestDisplay {
   constructor({ cols = 160, rows = 18, pitch = 8, color = '#ffb020' } = {}) {
     this.cols = cols; this.rowsN = rows; this.pitch = pitch; this.color = color;
-    this.c = cv(cols * pitch, rows * pitch * 2); this.x = this.c.getContext('2d'); this.texture = tex(this.c, { mips: true });
+    this.c = cv(cols * pitch, rows * pitch * 2); this.x = this.c.getContext('2d'); this.texture = tex(this.c, { mips: true, keep: true });
     this.lo = cv(cols, rows); this.lx = this.lo.getContext('2d', { willReadFrequently: true });
     this.set('कफ परेड', 'Cuffe Parade', '3');
   }

@@ -16,11 +16,16 @@ export async function loadFonts() {
 }
 
 function cv(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
-export function tex(c, { srgb = true, aniso = 8, mips = true } = {}) {
+export function tex(c, { srgb = true, aniso = 8, mips = true, keep = false } = {}) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = aniso;
   if (!mips) { t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; }
+  if (!keep) t.onUpdate = letCanvasGo;
   return t;
 }
+// A sign is drawn once; once it is on the GPU, its canvas only takes memory (Chrome keeps a GPU copy of every large
+// canvas besides the texture): shrink it to nothing and leave its size behind. A face that changes gets a new texture;
+// the train's redrawn displays ask to keep theirs (keep: true).
+export function letCanvasGo(t) { t.onUpdate = null; const c = t.image; if (c && c.getContext) { t.source.data = { width: c.width, height: c.height }; c.width = c.height = 1; } }
 function rr(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
 function text(ctx, s, x, y, { font = EN, size = 40, weight = 500, color = '#fff', align = 'left', base = 'alphabetic', maxW } = {}) {
   ctx.font = `${weight} ${size}px ${font}`; ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = base;

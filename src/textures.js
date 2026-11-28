@@ -103,6 +103,7 @@ export class TexLib {
     if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; }
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = aniso === true ? this.aniso : aniso ? Math.min(aniso, this.aniso) : 1;
+    t.userData.lib = true; // (the library's: an Aqua stop's dispose leaves it to the library)
     return t;
   }
   // cached entry: build() returns any object whose values may be textures

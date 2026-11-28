@@ -1,8 +1,9 @@
 // Zombies: procedural lurching animation on a 21-bone skeleton, hit reactions,
 // rag-doll falls, simple steering, and the wave director that spawns them.
-// The default game dresses one photographed man, commuter_01 (assets/zombies/v2), as the whole crowd: texture sets,
-// tints, builds and heights from his manifest, three levels of detail, a face (morph targets, jaw, eyes that find
-// the player) and eyes that catch the torch in the dark. ?oldz=1 (and ?old=1) keeps the three old models.
+// The default game's crowd is a cast of six photographed people (assets/zombies/v2): commuter_01 with his four texture
+// sets at every stop, and three of the other five in turn (a stop's cast is loaded on the ride before it and let go
+// after). Each has tints, builds and heights from its manifest, three levels of detail, a face (morph targets, jaw,
+// eyes that find the player) and eyes that catch the torch in the dark. ?oldz=1 (and ?old=1) keeps the three old models.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as skClone } from 'three/addons/utils/SkeletonUtils.js';
@@ -15,9 +16,30 @@ const FORCE_LOD = QS.has('zlod') ? clamp(Math.round(+QS.get('zlod')), 0, 2) : -1
 const FACE = ['snarl', 'brows_down', 'eyes_wide', 'neck_cords', 'cheeks_hollow'];
 const TEX_KEYS = ['map', 'aoMap', 'roughnessMap', 'metalnessMap', 'sheenColorMap'];
 const LOD0_MAX = +(QS.get('zlod0') || 2); // at most this many zombies drawn with the full model at once (?zlod0=n to try others)
+const BODY_L2_M = QS.has('zbody') ? +QS.get('zbody') : 8; // bodies on the floor take the light model from here (metres; standing zombies at switch_m[1], 14 m): a crowd of them cost 1.6 ms a frame at a dark stop (?zbody=14 as standing)
+const PLAIN_M = QS.has('zplain') ? +QS.get('zplain') : 5.5; // beyond this (metres, with a metre of hysteresis) no sheen or clearcoat: they show only close up (?zplain=99 keeps them everywhere)
+const TORCH_E = 1.6; // the most torch light a zombie's skin and clothes take (irradiance; two-thirds of what a pale face took at 1.8 m, where it went flat white): more, and they are dimmed to it
 const EYE_MAX = 0.44; // radians the eyes may turn from straight ahead before the cornea leaves the lids
 const SHINE = 3.2, SHINE_RGB = [1.0, 0.9, 0.74]; // eyes catching the torch: emissive level at full strength
 const XAX = new THREE.Vector3(1, 0, 0), EYE = new THREE.Vector3(), _fwd = new THREE.Vector3(), FW = new Float32Array(5);
+
+// the cast: who plays which kinds (commuter_01 plays every kind, so each stop has someone for each), who is preferred
+// for a kind when at the stop, and the three of the five that join commuter_01 at each stop, in turn (each of the
+// five at three stops in every five). ?cast=a,b,c sets the three for every stop.
+export const CAST = ['commuter_01', 'student_01', 'rider_01', 'elder_01', 'salwar_01', 'blazer_01'];
+const PLAYS = { commuter_01: ['walker', 'runner', 'crawler', 'brute', 'bloater'], student_01: ['runner', 'walker'], rider_01: ['brute', 'runner'], elder_01: ['bloater', 'walker'], salwar_01: ['walker', 'crawler'], blazer_01: ['runner', 'walker'] };
+const PREFER = { brute: 'rider_01', bloater: 'elder_01' };
+const ROTA = [['student_01', 'salwar_01', 'elder_01'], ['rider_01', 'blazer_01', 'salwar_01'], ['elder_01', 'student_01', 'blazer_01'], ['rider_01', 'salwar_01', 'student_01'], ['blazer_01', 'elder_01', 'rider_01']];
+const CAST_Q = QS.get('cast') ? QS.get('cast').split(',').filter((n) => CAST.includes(n) && n !== 'commuter_01') : null;
+export const rosterFor = (stop) => ['commuter_01', ...(CAST_Q || ROTA[(Math.max(1, stop) - 1) % ROTA.length])];
+const SLOTS = { commuter_01: 3 }; // shares of a stop's crowd (the others 2 each): commuter_01 has four looks, the others one
+const POOL_N = { commuter_01: 12 }; // made before the stop's first wave (the others 8 each: a full wave and the bodies on the floor); more only if a wave needs them
+// GPU memory: every map the shader samples at a size that shows (decoded at full size, resized once, the full-size
+// copy dropped): occlusion-roughness-metal 1024, sheen 512, the eyes' normal and ORM 512, the cloth's colour and normal
+// 1536 (the skin's colour and normal, which carry the face, stay 2048).
+// ?zfull=1 keeps every map as shipped (for comparing).
+const FULL = QS.has('zfull');
+const SHRINK = { orm: 1024, sheen: 512, eyesAux: 512, clothNormal: 1536, clothMap: 1536 };
 
 const BONES = ['hips', 'spine', 'chest', 'neck', 'head', 'shoulder_L', 'upperarm_L', 'forearm_L', 'hand_L', 'shoulder_R', 'upperarm_R', 'forearm_R', 'hand_R', 'thigh_L', 'shin_L', 'foot_L', 'toe_L', 'thigh_R', 'shin_R', 'foot_R', 'toe_R'];
 const PARENT = [-1, 0, 1, 2, 3, 2, 5, 6, 7, 2, 9, 10, 11, 0, 13, 14, 15, 0, 17, 18, 19];
@@ -64,8 +86,8 @@ function restData(scene, id) {
   return V;
 }
 
-export async function loadZombies() {
-  if (COMMUTER) return loadCommuter();
+export async function loadZombies(firstStop = 1) {
+  if (COMMUTER) { const cast = new Cast(); cast.roster = rosterFor(firstStop); await cast.load(cast.roster); return cast; }
   const loader = new GLTFLoader(); const variants = [];
   for (const id of ['a', 'b', 'c']) {
     const gltf = await loader.loadAsync(`assets/zombies/zombie_${id}.glb`);
@@ -76,49 +98,114 @@ export async function loadZombies() {
   return variants;
 }
 
-// commuter_01: the model, its manifest and its texture sets, all loaded before the first wave. One V serves all
-// three slots (walkers and runners, crawlers and bloaters, brutes): what changes per spawn is the dressing.
-async function loadCommuter() {
+// Resizing a picture: createImageBitmap from a picture already decoded runs on the main thread (about 25 ms for a
+// 2048 map, a hundred for a member's set: a hitch on the ride), so it is done in a small worker; the page's own
+// createImageBitmap where a worker cannot be made
+let _rw = null, _rn = 0; const _rp = new Map();
+function resizer() {
+  if (_rw !== null) return _rw;
+  try {
+    const src = 'onmessage=async(e)=>{const{id,im,w,h}=e.data;try{const out=await createImageBitmap(im,{resizeWidth:w,resizeHeight:h,resizeQuality:"high",premultiplyAlpha:"none",colorSpaceConversion:"none"});im.close();postMessage({id,out},[out]);}catch(err){postMessage({id,err:String(err)});}};';
+    _rw = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    _rw.onmessage = (e) => { const p = _rp.get(e.data.id); _rp.delete(e.data.id); if (p) { if (e.data.err) p[1](new Error(e.data.err)); else p[0](e.data.out); } };
+    _rw.onerror = () => { for (const [, p] of _rp) p[1](new Error('resizer')); _rp.clear(); _rw = false; };
+  } catch (e) { _rw = false; }
+  return _rw;
+}
+async function resized(im, w, h) {
+  const W = resizer();
+  if (W) { try { const id = ++_rn; return await new Promise((res, rej) => { _rp.set(id, [res, rej]); W.postMessage({ id, im, w, h }, [im]); }); } catch (e) { if (!im.width) throw e; } } // (transferred: only a failure before the move leaves it here)
+  const out = await createImageBitmap(im, { resizeWidth: w, resizeHeight: h, resizeQuality: 'high', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); im.close(); return out;
+}
+// a map at most `size` pixels across: resized once from the decoded picture, which is then closed
+async function shrink(t, size) {
+  const im = t && t.image; if (FULL || !im || typeof ImageBitmap === 'undefined' || !(im instanceof ImageBitmap) || im.width <= size) return;
+  t.image = await resized(im, size, Math.round(im.height * size / im.width)); t.needsUpdate = true;
+}
+// A big map (2048 across) uploaded in strips of 256 rows a frame apart: one call took 25-45 ms for an sRGB map (the
+// GPU process stalls once 16 MB are waiting), a strip under a millisecond. three allocates the texture and its mip
+// levels with no pixels (source.dataReady false); the strips go in through its state cache; the mip levels are made
+// after the last strip. Small maps, or anything this cannot handle, go up the usual way.
+async function uploadInStrips(r, t, rows = 256) {
+  const im = t.image, gl = r.getContext();
+  if (!im || typeof ImageBitmap === 'undefined' || !(im instanceof ImageBitmap) || im.width * im.height < 2048 * 2048 || !(gl instanceof WebGL2RenderingContext) || r.properties.get(t).__webglTexture) { r.initTexture(t); return; }
+  t.source.dataReady = false; try { r.initTexture(t); } finally { t.source.dataReady = true; }
+  const tex = r.properties.get(t).__webglTexture; if (!tex) { t.needsUpdate = true; r.initTexture(t); return; }
+  for (let y = 0; y < im.height; y += rows) {
+    if (!r.properties.get(t).__webglTexture) return; // (let go meanwhile)
+    r.state.activeTexture(gl.TEXTURE0); r.state.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, im.width, Math.min(rows, im.height - y), gl.RGBA, gl.UNSIGNED_BYTE, im); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+    await new Promise((res) => requestAnimationFrame(res));
+  }
+  r.state.activeTexture(gl.TEXTURE0); r.state.bindTexture(gl.TEXTURE_2D, tex); if (t.generateMipmaps) gl.generateMipmap(gl.TEXTURE_2D);
+}
+const texBytes = (t) => { const im = t.image || (t.source && t.source.data); return im && im.width ? Math.round(im.width * im.height * 4 * 4 / 3) : 0; };
+
+// The cast's members are loaded as a stop needs them and let go when no stop or zombie needs them any more.
+export class Cast {
+  constructor() { this.chars = new Map(); this.loading = new Map(); this.roster = []; }
+  get(name) {
+    if (this.chars.has(name)) return Promise.resolve(this.chars.get(name));
+    if (!this.loading.has(name)) this.loading.set(name, loadChar(name).then((V) => { this.loading.delete(name); this.chars.set(name, V); return V; }, (e) => { this.loading.delete(name); throw e; }));
+    return this.loading.get(name);
+  }
+  load(names) { return Promise.all(names.map((n) => this.get(n))); }
+  // the GPU's share of the loaded members (their maps with mip levels), in MB
+  get mb() { let b = 0; for (const V of this.chars.values()) { const seen = new Set(); for (const t of V.textures) { const s = t.source; if (seen.has(s)) continue; seen.add(s); b += texBytes(t); } } return +(b / 1048576).toFixed(1); }
+}
+
+// One member of the cast: the model, its manifest and its texture sets (commuter_01's B, C and D are fetched beside
+// the .glb). One V serves every zombie dressed as this member: what changes per spawn is the dressing.
+async function loadChar(name) {
   const dir = 'assets/zombies/v2/';
-  const [gltf, man] = await Promise.all([new GLTFLoader().loadAsync(dir + 'commuter_01.glb'),
-    fetch(dir + 'commuter_01.variants.json').then((r) => { if (!r.ok) throw new Error('commuter_01.variants.json: ' + r.status); return r.json(); })]);
-  const V = restData(gltf.scene, 'commuter_01'), scene = V.scene, mats = {};
+  const [gltf, man] = await Promise.all([new GLTFLoader().loadAsync(dir + name + '.glb'),
+    fetch(dir + name + '.variants.json').then((r) => { if (!r.ok) throw new Error(name + '.variants.json: ' + r.status); return r.json(); })]);
+  const V = restData(gltf.scene, name), scene = V.scene, mats = {}; V.name = name;
   scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; mats[o.material.name] = o.material; } });
   const skin = mats.zombie_skin, cloth = mats.zombie_cloth, eyes = mats.zombie_eyes;
-  if (!skin || !cloth || !eyes) throw new Error('commuter_01 is missing a material');
+  if (!skin || !cloth || !eyes) throw new Error(name + ' is missing a material');
   // roughness stays 1 (it scales the roughness map: wet blood and the eyes keep their contrast); no unlit glow on the eyes
   skin.userData.aquaOpts = { wrap: 0.35 }; eyes.userData.aquaOpts = { envK: 1.3 };
   cloth.alphaToCoverage = true; // hair cards and frayed edges (alphaTest 0.45): soft edges under MSAA, a plain cut-out without it
   eyes.emissive = new THREE.Color(...SHINE_RGB); eyes.emissiveIntensity = 0;
   V.baseSkin = skin.color.clone(); V.baseCloth = cloth.color.clone();
-  // texture sets: A is what the .glb carries; B, C, D swap the skin's and the cloth's maps (fetched, so the single-file build can serve them)
+  // the maps at the sizes that show (SHRINK)
+  const jobs = [], orm = (m) => m.roughnessMap || m.metalnessMap || m.aoMap;
+  for (const m of [skin, cloth]) jobs.push(shrink(orm(m), SHRINK.orm));
+  jobs.push(shrink(cloth.map, SHRINK.clothMap), shrink(cloth.sheenColorMap, SHRINK.sheen), shrink(cloth.normalMap, SHRINK.clothNormal), shrink(orm(eyes), SHRINK.eyesAux), shrink(eyes.normalMap, SHRINK.eyesAux));
+  await Promise.all(jobs);
+  // texture sets: A is what the .glb carries; others swap the skin's and the cloth's maps (fetched, so the single-file build can serve them)
   const own = (m) => Object.fromEntries(TEX_KEYS.map((k) => [k, m[k] || null]));
   V.sets = { A: { zombie_skin: own(skin), zombie_cloth: own(cloth) } }; V.textures = [];
   for (const m of [skin, cloth, eyes]) for (const k of [...TEX_KEYS, 'normalMap', 'clearcoatMap', 'clearcoatRoughnessMap', 'specularIntensityMap']) if (m[k] && !V.textures.includes(m[k])) V.textures.push(m[k]);
-  const load = async (path, like, srgb) => {
+  const load = async (path, like, srgb, size) => {
     const r = await fetch(dir + path); if (!r.ok) throw new Error(path + ': ' + r.status);
-    const t = new THREE.Texture(await createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
+    const blob = await r.blob(), o = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
+    let im = await createImageBitmap(blob, o);
+    if (!FULL && size && im.width > size) im = await resized(im, size, Math.round(im.height * size / im.width));
+    const t = new THREE.Texture(im);
     t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     if (like) { t.wrapS = like.wrapS; t.wrapT = like.wrapT; t.minFilter = like.minFilter; t.magFilter = like.magFilter; t.anisotropy = like.anisotropy; t.channel = like.channel; }
     t.needsUpdate = true; V.textures.push(t); return t;
   };
-  const jobs = [];
+  const sets = [];
   for (const [id, set] of Object.entries(man.textureSets)) {
     if (V.sets[id]) continue; const S = (V.sets[id] = {});
     for (const [mname, m] of Object.entries(set.maps)) {
       const base = V.sets.A[mname]; if (!base) continue; const out = (S[mname] = { ...base });
-      if (m.map && base.map) jobs.push(load(m.map, base.map, true).then((t) => { out.map = t; }));
-      if (m.orm) jobs.push(load(m.orm, base.roughnessMap || base.metalnessMap || base.aoMap, false).then((t) => {
+      if (m.map && base.map) sets.push(load(m.map, base.map, true, mname === 'zombie_cloth' ? SHRINK.clothMap : 0).then((t) => { out.map = t; }));
+      if (m.orm) sets.push(load(m.orm, base.roughnessMap || base.metalnessMap || base.aoMap, false, SHRINK.orm).then((t) => {
         if (base.roughnessMap) out.roughnessMap = t; if (base.metalnessMap) out.metalnessMap = t;
         if (base.aoMap) { let ao = t; if (base.aoMap.channel !== t.channel) { ao = t.clone(); ao.channel = base.aoMap.channel; V.textures.push(ao); } out.aoMap = ao; }
       }));
-      if (m.sheen && base.sheenColorMap) jobs.push(load(m.sheen, base.sheenColorMap, true).then((t) => { out.sheenColorMap = t; }));
+      if (m.sheen && base.sheenColorMap) sets.push(load(m.sheen, base.sheenColorMap, true, SHRINK.sheen).then((t) => { out.sheenColorMap = t; }));
     }
   }
-  await Promise.all(jobs);
+  await Promise.all(sets);
   // the face: jaw and eye bones (children of the head; the game's 21 bones do not include them)
   const wq = (o) => o.getWorldQuaternion(new THREE.Quaternion()), jaw = scene.getObjectByName('jaw');
-  if (!jaw) throw new Error('commuter_01 has no jaw');
+  if (!jaw) throw new Error(name + ' has no jaw');
   V.face = { jawRest: jaw.quaternion.clone(), jawAxis: new THREE.Vector3(1, 0, 0).applyQuaternion(wq(jaw).invert()),
     eyes: ['eye_L', 'eye_R'].map((n) => { const e = scene.getObjectByName(n); return { name: n, rest: e.quaternion.clone(), restW: wq(e), fwd: new THREE.Vector3(0, 0, 1).applyQuaternion(wq(e).invert()) }; }), fingers: [] };
   for (const [sd, base] of [['L', 38], ['R', 48]]) for (const [f, spread] of [['index', -4], ['middle', 0], ['ring', 6], ['pinky', 12], ['thumb', -16]]) for (let j = 1; j <= 3; j++) { // clawed: knuckles hard, tips curled (look/zombie-pose.js)
@@ -126,8 +213,15 @@ async function loadCommuter() {
   // every skinned mesh in the file uses the same joints and inverse binds: a clone can share one skeleton (one update a pass, not nine)
   const sk = []; scene.traverse((o) => { if (o.isSkinnedMesh) sk.push(o); });
   const S0 = sk[0].skeleton; V.shareSkel = sk.every((m) => m.skeleton.bones.length === S0.bones.length && m.skeleton.bones.every((b, i) => b === S0.bones[i] && m.skeleton.boneInverses[i].equals(S0.boneInverses[i])));
-  V.man = man; V.switchM = man.lod.switch_m;
-  return [V, V, V];
+  V.man = man; V.switchM = man.lod.switch_m; V.plays = PLAYS[name] || man.types || ['walker'];
+  return V;
+}
+
+// everything one member holds on the GPU and in the page, let go (its zombies are already out of play)
+function disposeChar(V) {
+  for (const t of V.textures) { const im = t.image; t.dispose(); if (typeof ImageBitmap !== 'undefined' && im instanceof ImageBitmap) im.close(); }
+  V.scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); if (o.isSkinnedMesh && o.skeleton) o.skeleton.dispose(); });
+  V.textures.length = 0; V.sets = null;
 }
 
 class Zombie {
@@ -152,12 +246,15 @@ class Zombie {
       if (o.isSkinnedMesh && V.shareSkel) { if (!skel) skel = o.skeleton; else o.skeleton = skel; }
     });
     this.mSkin = mats.zombie_skin; this.mCloth = mats.zombie_cloth; this.mEyes = mats.zombie_eyes; this.mats = [this.mSkin, this.mCloth, this.mEyes];
+    this.fullK = this.mats.map((m) => [m.sheen || 0, m.clearcoat || 0]); this.plainK = false;
     this.jaw = this.root.getObjectByName('jaw'); this.eyeB = V.face.eyes.map((e) => this.root.getObjectByName(e.name));
     this.eyeQ = [new THREE.Quaternion(), new THREE.Quaternion()];
     this.fingers = V.face.fingers.map((f) => ({ b: this.root.getObjectByName(f.name), rest: f.rest, claw: f.claw })).filter((f) => f.b); this.clawed = true;
     this.lod = -1; this.lkY = 0; this.lkP = 0; this.faceK = 0; this.flinchT = 0; this.shine = 0;
   }
   setLod(L) { if (L === this.lod || !this.lods) return; this.lod = L; for (let i = 0; i < 3; i++) for (const o of this.lods[i]) o.visible = i === L; }
+  // the cloth's sheen and the eyes' and skin's clearcoat cost a good share of a zombie's shading and show only close up
+  setPlain(on) { if (on === this.plainK || !this.fullK) return; this.plainK = on; this.mats.forEach((m, i) => { m.sheen = on ? 0 : this.fullK[i][0]; m.clearcoat = on ? 0 : this.fullK[i][1]; }); }
   // texture set and colour for this spawn (the same program for every set: only the maps differ)
   dress(look) {
     const V = this.V, S = V.sets[look.set] || V.sets.A;
@@ -222,6 +319,8 @@ class Zombie {
     const look = this.V.face ? this.look || { set: 'A', skin: [1, 1, 1], cloth: 1, build: 'average', height: 1 } : null;
     if (look) this.scale *= look.height;
     this.pos.set(x, 0, z); this.vel.set(0, 0, 0); this.yaw = yaw; this.seen = false; this.phase = rng.f(6.28); this.speedNow = 0;
+    if (this.burnOn) { this.burnOn = false; } this.burn = 0; // (the torch's dimming starts again from this spawn's own colours)
+    this.hunt = false; this.rise = 0; this.menace = 0; this.slotT = 0; this.menaceT = 1 + Math.random() * 2; // (the Aqua Line's crowd rules: Horde.think; not the seeded dice, so the old game's sequence is unchanged)
     this.detour = null; this.attackT = -1; this.attackCd = rng.f(0.2, 0.8); this.didHit = false; this.stagger = 0; this.groanT = rng.f(1, 6); this.age = 0; this.path = null; this.stuckT = 0;
     this.hit = { p: 0, y: 0, r: 0, vp: 0, vy: 0, vr: 0, hp: 0, hvp: 0 };
     this.style = { arms: type === 'runner' ? 'run' : type === 'brute' ? 'wide' : rng.pick(['reach', 'reach', 'one', 'hang']), lean: T.lean * rng.f(0.8, 1.2), hunch: rng.f(0.05, 0.22), limp: rng.chance(0.4) ? rng.f(0.45, 0.8) : 1, limpSide: rng.sign(), headRoll: rng.f(-0.35, 0.35), headYaw: rng.f(-0.25, 0.25), tilt: rng.f(-0.08, 0.08), ph: rng.f(10), armDrop: rng.f(0, 0.4) };
@@ -293,7 +392,7 @@ class Zombie {
       else if (mode === 'run') { _v2.set(side * 0.4, -0.75, -0.2 - 0.55 * side * s + n1); _x.set(side * 0.15, -0.25, 0.9 + n2); }
       else { _v2.set(side * 0.62, -0.72, 0.3 + n1); _x.set(side * 0.3, -0.5, 0.8 + n2); }
       const hi = side === st.limpSide ? 0 : 1; // one arm leads, lower and further; the other comes in higher
-      const aw = atkU >= 0 && atkU < 0.35 ? smoothstep(0, 0.22, atkU) : armW; // the hands come up quickly as it winds up
+      const aw = Math.max(atkU >= 0 && atkU < 0.35 ? smoothstep(0, 0.22, atkU) : armW, atkU < 0 ? 0.45 * (this.menace || 0) : 0); // the hands come up quickly as it winds up (and half up, reaching, while it waits its turn)
       if (aw > 0) { // elbows out and hands up at the head as it winds up; then elbows in, hands closing on the shoulders and neck
         // wind (hands reaching out at head height) -> grab (reaching at the shoulders and neck, by the bite) -> close (elbows fold, the hands
         // pull in as the body leans into the bite, so they stay off the camera) -> back to walking (the recoil, armW)
@@ -309,18 +408,18 @@ class Zombie {
 
   // dragging itself along on its arms, face down, the stumps of its legs trailing
   animCrawl(dt, t, mv, s, c) {
-    const st = this.style, V = this.V, h = this.hit, T = this.T;
+    const st = this.style, V = this.V, h = this.hit, T = this.T, rr = this.rise || 0; // rr: the last of a wave rears up on its arms, head high, so it does not read as one more body
     let lift = 0; if (this.attackT >= 0) { const u = this.attackT / T.atk; lift = u < 0.4 ? u / 0.4 : Math.max(0, 1 - (u - 0.4) / 0.6); }
-    this.relE(HIPS, 1.3 - 0.25 * lift + h.p * 0.2, 0.14 * s * mv + h.y * 0.4, 0.12 * s * mv + h.r * 0.3);
-    this.b[HIPS].position.set(V.restLocalPos.x, 0.2 + 0.03 * Math.abs(c) * mv + 0.1 * lift, V.restLocalPos.z);
-    this.relE(SPINE, -0.2 - 0.2 * lift + h.p * 0.4, -0.1 * s * mv, 0); this.relE(CHEST, -0.28 - 0.25 * lift + h.p * 0.6, -0.14 * s * mv, st.tilt);
-    this.relE(NECK, -0.45, st.headYaw * 0.5 + Math.sin(t * 1.3 + st.ph) * 0.1, st.headRoll * 0.4); this.relE(HEAD, -0.42 + h.hp + Math.sin(t * 2.1 + st.ph) * 0.06, st.headYaw * 0.4, st.headRoll * 0.5);
+    this.relE(HIPS, 1.3 - 0.25 * lift - 0.5 * rr + h.p * 0.2, 0.14 * s * mv + h.y * 0.4, 0.12 * s * mv + h.r * 0.3);
+    this.b[HIPS].position.set(V.restLocalPos.x, 0.2 + 0.03 * Math.abs(c) * mv + 0.1 * lift + 0.16 * rr, V.restLocalPos.z);
+    this.relE(SPINE, -0.2 - 0.2 * lift - 0.22 * rr + h.p * 0.4, -0.1 * s * mv, 0); this.relE(CHEST, -0.28 - 0.25 * lift - 0.25 * rr + h.p * 0.6, -0.14 * s * mv, st.tilt);
+    this.relE(NECK, -0.45 + 0.1 * rr, st.headYaw * 0.5 + Math.sin(t * 1.3 + st.ph) * 0.1, st.headRoll * 0.4); this.relE(HEAD, -0.42 + 0.12 * rr + h.hp + Math.sin(t * 2.1 + st.ph) * 0.06, st.headYaw * 0.4, st.headRoll * 0.5);
     this.carry(SH_L); this.carry(SH_R);
     for (const side of [1, -1]) {
       const L = side > 0, th = L ? TH_L : TH_R, sn = L ? SN_L : SN_R, ft = L ? FT_L : FT_R, to = L ? TO_L : TO_R, ua = L ? UA_L : UA_R, fa = L ? FA_L : FA_R, ha = L ? HA_L : HA_R;
       this.relE(th, 0.12 + 0.1 * side * s * mv, 0, side * 0.1); this.relE(sn, 0.15, 0, 0); this.relE(ft, 0.5, 0, 0); this.carry(to);
       const r = 0.5 + 0.5 * side * s * (0.3 + 0.7 * mv); // this arm reaches forward, plants, and hauls back
-      _v2.set(side * 0.3, -0.5 + 0.35 * r + 0.7 * lift, 0.35 + 0.75 * r); _x.set(side * 0.05, -0.75 + 0.5 * lift, 0.7 + 0.3 * r);
+      _v2.set(side * 0.3, -0.5 + 0.35 * r + 0.7 * lift - 0.35 * rr, 0.35 + 0.75 * r - 0.25 * rr); _x.set(side * 0.05, -0.75 + 0.5 * lift - 0.45 * rr, 0.7 + 0.3 * r - 0.3 * rr); // (rearing: arms straighter, under the shoulders)
       this.dir(ua, _v2); this.dir(fa, _x); this.carry(ha);
     }
     this.apply(); this.face(dt, t);
@@ -385,6 +484,7 @@ class Zombie {
           const a = p[i], r = RP_RAD[i] * sc; const gy = B.ground(a.x, a.z) + r;
           if (a.y < gy) { if (!R.thud && (i === RP.chest || i === RP.hips || i === RP.head) && R.t > 0.15) { R.thud = true; game.audio.play('body_fall', { pos: a, vol: 0.8 }); } a.y = gy; const b = o[i]; b.x += (a.x - b.x) * 0.45; b.z += (a.z - b.z) * 0.45; }
           if (a.x > B.x1 - r) a.x = B.x1 - r; if (a.x < B.x0 + r) a.x = B.x0 + r; if (a.z > B.z1 - r) a.z = B.z1 - r; if (a.z < B.z0 + r) a.z = B.z0 + r;
+          if (B.push) B.push(a, r, o[i]); // (out of columns and furniture: the Aqua Line's stations give one)
         }
       }
     }
@@ -413,49 +513,119 @@ class Zombie {
 
 export class Horde {
   constructor(game, variants) {
-    this.game = game; this.variants = variants; this.list = []; this.pool = [[], [], []]; this.rng = new RNG(99); this.stamp = 0;
+    this.game = game; this.list = []; this.rng = new RNG(99); this.stamp = 0; this.slots = new Set(); this.fewT = 0;
     this.queue = []; this.wave = 0; this.spawnT = 0; this.cap = 6; this.interval = 2; this.mult = { hp: 1, speed: 1, dmg: 1 }; this.killed = 0; this.total = 0; this.gas = []; this.spawned = 0;
-    this.lrng = new RNG(((game.runSeed || 7) * 7919 + 13) >>> 0); this.bag = []; // looks have their own dice, so dressing never moves the game's own
-    // commuter_01 clones share their geometry, so enough for a full wave (22) are made up front and warmed before play
-    const n = variants[0].face ? [10, 10, 3] : [4, 4, 2];
-    if (variants[0].face && game.gfx) game.gfx.onMirror = (on) => this.mirrorLods(on);
-    for (let v = 0; v < 3; v++) for (let i = 0; i < n[v]; i++) this.pool[v].push(this.make(v));
+    this.lrng = new RNG(((game.runSeed || 7) * 7919 + 13) >>> 0); this.bags = {}; this.cbag = []; // looks have their own dice, so dressing never moves the game's own
+    this.cast = variants instanceof Cast ? variants : null; this.variants = this.cast ? null : variants;
+    if (this.cast) { // a stop's cast: clones share their member's geometry, so enough for a full wave (22) are made up front and warmed before play
+      this.pool = {}; this.uploads = []; this.seen = new Set();
+      if (game.gfx) game.gfx.onMirror = (on) => this.mirrorLods(on);
+      for (const name of this.cast.roster) this.fill(name);
+    } else { this.pool = [[], [], []]; const n = [4, 4, 2]; for (let v = 0; v < 3; v++) for (let i = 0; i < n[v]; i++) this.pool[v].push(this.make(v)); }
   }
-  make(v) { const z = new Zombie(this.variants[v], v); z.root.visible = false; this.game.scene.add(z.root); if (this.game.aquaPatch) { this.game.aquaPatch(z.root); z.root.traverse((o) => o.layers.set(2)); } return z; }
-  // the commuter's dressing for one spawn: the manifest's recipes dealt in shuffled rounds, so a crowd is mixed;
-  // a little jitter on the skin; the brute always the heavy build (the game's own brute scale makes him big)
-  nextLook(type) {
-    const man = this.variants[0].man, R = this.lrng;
-    if (!this.bag.length) this.bag = R.shuffle(man.recipes.map((_, i) => i));
-    const r = man.recipes[this.bag.pop()], c = man.tints.zombie_cloth, j = () => R.f(0.97, 1.03);
-    return { set: type === 'bloater' ? 'C' : r.set, skin: r.skinTint.map((x) => x * j()), cloth: R.f(c.min[0], c.max[0]), build: type === 'brute' ? 'heavy' : r.build, height: type === 'brute' ? 1 : r.height };
+  make(v) { const z = new Zombie(this.cast ? this.cast.chars.get(v) : this.variants[v], v); z.root.visible = false; this.game.scene.add(z.root); if (this.game.aquaPatch) { this.game.aquaPatch(z.root); z.root.traverse((o) => o.layers.set(2)); } return z; }
+  fill(name) { const p = (this.pool[name] ||= []); for (let i = p.length; i < (POOL_N[name] || 8); i++) p.push(this.make(name)); }
+  inPlay(name) { let n = 0; for (const z of this.list) if (z.vi === name) n++; return n; }
+  putAway(z) { z.root.visible = false; z.rag = z.glass = z.path = z.route = z.detour = null; (this.pool[z.vi] ||= []).push(z); } // (a pooled body lets go of the stop it lay in: its ragdoll's floor test held the whole old stop in memory)
+  all() { return this.list.concat(...Object.values(this.pool)); }
+  // which member plays this spawn: the stop's cast dealt in shuffled rounds (commuter_01 three shares, the others two),
+  // so every wave is mixed; a brute is the rider and a bloater the elder when they are at the stop
+  pickChar(type) {
+    const C = this.cast, here = C.roster.filter((n) => C.chars.has(n) && C.chars.get(n).plays.includes(type));
+    if (this.forceChar && C.chars.has(this.forceChar)) return this.forceChar;
+    if (PREFER[type] && here.includes(PREFER[type])) return PREFER[type];
+    if (!here.length) return 'commuter_01';
+    for (let pass = 0; pass < 2; pass++) {
+      const i = this.cbag.findIndex((n) => here.includes(n)); if (i >= 0) return this.cbag.splice(i, 1)[0];
+      this.cbag = this.lrng.shuffle(C.roster.filter((n) => C.chars.has(n)).flatMap((n) => Array(SLOTS[n] || 2).fill(n)));
+    }
+    return here[0];
+  }
+  // one spawn's dressing: the member's recipes dealt in shuffled rounds, a little jitter on the skin; a brute always
+  // the heavy build at the skeleton's own height (the game's brute scale makes him big); commuter_01's bloater in set C
+  nextLook(type, V) {
+    const man = V.man, R = this.lrng, bag = (this.bags[V.name] ||= []);
+    if (!bag.length) bag.push(...R.shuffle(man.recipes.map((_, i) => i)));
+    const r = man.recipes[bag.pop()], c = man.tints.zombie_cloth, j = () => R.f(0.97, 1.03);
+    return { set: type === 'bloater' && V.sets.C ? 'C' : r.set, skin: r.skinTint.map((x) => x * j()), cloth: R.f(c.min[0], c.max[0]), build: type === 'brute' ? 'heavy' : r.build, height: type === 'brute' ? 1 : r.height };
   }
   // before the first wave: upload every texture set and compile every program the zombies use (all three levels of
-  // detail, every set, the torch's shadow pass), so a new set or level appearing in play costs nothing
+  // detail, every set, the torch's shadow pass), so a new member, set or level appearing in play costs nothing
   warm() {
-    const g = this.game, G = g.gfx, V = this.variants[0]; if (!V.face || !G) return;
-    const r = G.renderer, cam = G.camera, all = [].concat(...this.pool), sets = Object.keys(V.sets);
-    for (const t of V.textures) r.initTexture(t);
+    const g = this.game, G = g.gfx; if (!this.cast || !G) return;
+    const r = G.renderer, cam = G.camera, all = [].concat(...this.cast.roster.map((n) => this.pool[n] || []));
+    for (const V of this.cast.chars.values()) for (const t of V.textures) r.initTexture(t);
+    this.dropDecoded();
     cam.updateMatrixWorld(); cam.getWorldDirection(_fwd); _fwd.y = 0; _fwd.normalize();
-    all.forEach((z, i) => {
-      z.dress({ set: sets[i % sets.length], skin: [1, 1, 1], cloth: 1, build: 'average', height: 1 });
+    const setsOf = {}; all.forEach((z, i) => {
+      const sets = Object.keys(z.V.sets), k = (setsOf[z.vi] = (setsOf[z.vi] ?? -1) + 1);
+      z.dress({ set: sets[k % sets.length], skin: [1, 1, 1], cloth: 1, build: 'average', height: 1 });
       for (const L of z.lods) for (const o of L) o.visible = true; z.lod = -1;
       z.root.position.copy(cam.position).addScaledVector(_fwd, 3 + (i % 6)).setY(0); z.root.position.x += ((i % 5) - 2) * 0.6; z.root.visible = true; z.root.updateMatrixWorld(true);
     });
     const K = G.lights.key[0], ki = K.intensity; K.intensity = Math.max(ki, 1e-3); // a shadow pass, so the shadow programs compile too
-    try { G.render(0); } finally { K.intensity = ki; }
+    try { G.render(0); for (const z of all) z.setPlain(true); G.render(0); for (const z of all) z.setPlain(false); } finally { K.intensity = ki; } // (both shadings compiled before the first wave)
     for (const z of all) { z.root.visible = false; z.setLod(0); }
+    for (const n of this.cast.roster) this.seen.add(n);
   }
-  // each frame for the commuter: level of detail by distance (a metre of hysteresis), and the eyes catching the torch
+  // once a picture is on the GPU its decoded copy in the page is dead weight (2048 x 2048 each): close it and leave
+  // its size behind (the maps are never uploaded again)
+  dropDecoded() {
+    const r = this.game.gfx.renderer;
+    for (const V of this.cast.chars.values()) for (const t of V.textures) { const im = t.image; if (typeof ImageBitmap !== 'undefined' && im instanceof ImageBitmap && r.properties.get(t).__webglTexture) { t.source.data = { width: im.width, height: im.height }; im.close(); } }
+  }
+  // on the ride: the next stop's cast. Members no longer wanted (and with no zombie left in play) are let go first,
+  // then the new ones are loaded, their clones made, their maps uploaded a few a frame and their programs compiled,
+  // all before the doors open. Anyone riding along keeps their member at the next stop.
+  async prepareStop(stop, names) {
+    const C = this.cast; if (!C) return; const token = (this.prepToken = (this.prepToken || 0) + 1);
+    // the ones left pounding on the glass go once the train has pulled away from them: wait for that, so the old cast is
+    // let go before the new one is loaded (never both on the GPU at once)
+    for (let i = 0; i < 80 && this.list.some((z) => z.glass); i++) { await new Promise((r) => setTimeout(r, 250)); if (token !== this.prepToken) return; }
+    const tr = this.game.train, inPlay = new Set(this.list.filter((z) => z.state === 'alive' && !z.glass && (!tr || !tr.carAt || tr.carAt(z.pos.x, z.pos.z) >= 0)).map((z) => z.vi)), want = names ? ['commuter_01', ...names.filter((n) => n !== 'commuter_01')] : rosterFor(stop);
+    const keep = [...new Set([...want.slice(0, 1), ...[...inPlay].filter((n) => C.chars.has(n)), ...want.slice(1)])].slice(0, 4);
+    for (const n of [...C.chars.keys()]) if (!keep.includes(n) && !this.list.some((z) => z.vi === n)) this.release(n); // (the ones pounding on the glass go once the train has left them: tidy())
+    C.roster = keep.filter((n) => C.chars.has(n)); this.cbag = []; this.prepWant = keep;
+    try { await C.load(keep); } catch (e) { this.game.errors && this.game.errors.push('cast: ' + String(e.message || e)); }
+    if (token !== this.prepToken) return;
+    C.roster = keep.filter((n) => C.chars.has(n)); this.cbag = [];
+    const G = this.game.gfx, r = G && G.renderer, fresh = C.roster.filter((n) => !this.seen.has(n));
+    for (const n of C.roster) { const p = (this.pool[n] ||= []); while (p.length + this.inPlay(n) < (POOL_N[n] || 8)) { if (token !== this.prepToken) return; p.push(this.make(n)); await new Promise((res) => requestAnimationFrame(res)); } } // (a clone a frame)
+    if (!r || !fresh.length) return;
+    for (const n of fresh) for (const t of C.chars.get(n).textures) { if (token !== this.prepToken) return; await uploadInStrips(r, t); for (let f = 0; f < 3; f++) await new Promise((res) => requestAnimationFrame(res)); } // (a map every third frame, the big ones in strips)
+    this.dropDecoded();
+    for (const n of fresh) { // their programs (every level of detail, both shadings), compiled off the frame where the driver allows
+      const z = this.pool[n][0]; if (!z) continue; const sets = Object.keys(z.V.sets);
+      for (const s of sets) {
+        z.dress({ set: s, skin: [1, 1, 1], cloth: 1, build: 'average', height: 1 }); for (const L of z.lods) for (const o of L) o.visible = true; z.root.visible = true;
+        for (const plain of [false, true]) { z.setPlain(plain); try { await (G.compileAsync ? G.compileAsync(z.root) : r.compileAsync(z.root, G.camera, this.game.scene)); } catch (e) { /* compiles on first draw instead */ } } // (as the frame draws them: gfx.compileAsync)
+        z.setPlain(false); z.root.visible = false; z.lod = -1; z.setLod(0);
+      }
+      this.seen.add(n);
+    }
+  }
+  // members no longer at this stop let go as soon as their last zombie is out of play
+  tidy() { const C = this.cast; for (const n of [...C.chars.keys()]) if (!C.roster.includes(n) && !(this.prepWant || []).includes(n) && !this.list.some((z) => z.vi === n)) this.release(n); }
+  // a member's clones taken out of the scene and everything it holds freed
+  release(name) {
+    const V = this.cast.chars.get(name); if (!V) return;
+    for (const z of this.pool[name] || []) { this.game.scene.remove(z.root); for (const m of z.mats) m.dispose(); z.root.traverse((o) => { if (o.isSkinnedMesh && o.skeleton) o.skeleton.dispose(); }); }
+    delete this.pool[name]; delete this.bags[name]; this.seen.delete(name);
+    disposeChar(V); this.cast.chars.delete(name);
+  }
+  // each frame for the cast: level of detail by distance (a metre of hysteresis), and the eyes catching the torch
   // in the dark stops while the face is still too far to read
   looks(dt) {
-    const g = this.game, cam = g.gfx && g.gfx.camera, S = this.variants[0].switchM; if (!cam) return;
+    const g = this.game, cam = g.gfx && g.gfx.camera, S0 = this.cast.chars.get('commuter_01').switchM; if (!cam) return;
+    const SB = this._sb || (this._sb = [S0[0], Math.min(S0[1], BODY_L2_M)]);
     cam.getWorldDirection(_fwd);
     const Lt = g.light, dark = Lt ? clamp(1 - (Lt.amb ?? 1), 0, 1) : 0, torch = Lt ? clamp((Lt.flashI || 0) / 9, 0, 1) : 0, k = 1 - Math.exp(-dt * 8);
     const near = this._near || (this._near = []); near.length = 0;
+    const LK = g.gfx.lights, K0 = LK.key[0], kt = K0.userData.torch && K0.intensity > 0, TI = kt ? K0.intensity : LK.flash.intensity, TD = kt ? K0.decay : LK.flash.decay; // (the torch: the shadowed key light in a dark hall, else the plain spot)
     for (const z of this.list) {
       const p = z.rag ? z.rag.p[RP.chest] : z.pos, d = Math.hypot(p.x - EYE.x, p.z - EYE.z);
-      let L = z.lod;
+      z.setPlain(z.plainK ? d > PLAIN_M - 0.5 : d > PLAIN_M + 0.5);
+      let L = z.lod; const S = z.rag ? SB : S0;
       if (FORCE_LOD >= 0) L = FORCE_LOD;
       else if (L < 0) L = d < S[0] ? 0 : d < S[1] ? 1 : 2;
       else if (L < 2 && d > S[L] + 0.5) L++; else if (L > 0 && d < S[L - 1] - 0.5) L--;
@@ -467,6 +637,21 @@ export class Horde {
         s = dark * torch * cone * facing * smoothstep(3.5, 7, dd) * (1 - smoothstep(24, 32, dd));
       }
       z.shine += (s - z.shine) * k; z.mEyes.emissiveIntensity = z.shine * SHINE;
+      // close in the torch (a dark hall): the torch's light grows as 1/d^1.5, seven times from 4 m to 1.1 m, and a pale face
+      // went flat white with black eyes; the skin and clothes take most of that growth back off, so the nearest face is
+      // the brightest in view and still has its shape and colour (the eyes' shine and the wet highlights are left alone)
+      let burn = 0;
+      if (z.state === 'alive' && dark * torch > 0.01) {
+        const e = z.b[HEAD].matrixWorld.elements; _v.set(e[12] - EYE.x, e[13] - EYE.y, e[14] - EYE.z); const dd = _v.length() + 1e-4;
+        const E = TI * smoothstep(0.86, 0.95, _v.dot(_fwd) / dd) / Math.pow(Math.max(dd, 0.3), TD); // the torch's light on this face
+        burn = smoothstep(0.1, 0.4, dark) * Math.max(0, 1 - TORCH_E / Math.max(E, 1e-3)); // (kept to about what a face takes at 2.5 m)
+      }
+      z.burn += (burn - (z.burn || 0)) * k;
+      if (z.burn > 0.002 || z.burnOn) {
+        if (!z.burnOn) { z.burnOn = true; z.skin0 = (z.skin0 || new THREE.Color()).copy(z.mSkin.color); z.cloth0 = (z.cloth0 || new THREE.Color()).copy(z.mCloth.color); }
+        const f = 1 - z.burn; z.mSkin.color.copy(z.skin0).multiplyScalar(f); z.mCloth.color.copy(z.cloth0).multiplyScalar(f);
+        if (z.burn <= 0.002) { z.burnOn = false; z.mSkin.color.copy(z.skin0); z.mCloth.color.copy(z.cloth0); }
+      }
     }
     // a crowd closes in: only the nearest few inside 6 m get the full model, the rest the 8,000-triangle one
     near.sort((a, b) => a._rank - b._rank); for (let i = 0; i < near.length; i++) near[i].setLod(i < LOD0_MAX ? 0 : 1);
@@ -476,7 +661,7 @@ export class Horde {
   get alive() { let n = 0; for (const z of this.list) if (z.state === 'alive') n++; return n; }
   get remaining() { return this.queue.length + this.alive; }
   get cleared() { return this.active && this.queue.length === 0 && this.alive === 0; }
-  clear() { for (const z of this.list) { z.root.visible = false; this.pool[z.vi].push(z); } this.list.length = 0; this.queue.length = 0; this.active = false; }
+  clear() { for (const z of this.list) this.putAway(z); this.list.length = 0; this.queue.length = 0; this.active = false; }
   startWave(n) {
     this.wave = n; this.active = true; const rng = this.rng = new RNG(n * 733 + this.game.runSeed);
     const total = 6 + 3 * n; this.spawned = 0; this.gas = []; const runners = n < 2 ? 0 : Math.floor(total * Math.min(0.55, 0.14 * (n - 1))); const brutes = n < 4 ? 0 : Math.floor((n - 1) / 3) + (n >= 8 ? 1 : 0);
@@ -507,12 +692,13 @@ export class Horde {
         else { sp = { x: TX2 + rng.f(-0.5, 0.5), z: e * (HL + 9), y: PIT_Y }; route = [{ x: TX2, y: PIT_Y, z: zx + e * 2 }, { x: -4.3, y: PIT_Y, z: zx }, { x: -2.9, y: PIT_Y, z: zx, hop: 0.5 }, ...climb]; }
       } else { sp = { x: TX + rng.f(-0.7, 0.7), z: e * (HL + 7 + rng.f(0, 5)), y: PIT_Y }; route = [{ x: TX + rng.f(-0.6, 0.6), y: PIT_Y, z: zc + e * 1.5 }, ...climb]; }
     }
-    const z = this.pool[vi].pop() || this.make(vi);
-    if (z.V.face) z.look = this.nextLook(type);
+    const who = this.cast ? this.pickChar(type) : vi, z = (this.pool[who] && this.pool[who].pop()) || (this.madeInPlay = (this.madeInPlay || 0) + 1, this.make(who));
+    if (this.cast) z.look = this.nextLook(type, z.V);
     z.spawn(type, sp.x + rng.f(-0.3, 0.3), sp.z + rng.f(-0.3, 0.3), rng.f(6.28), this.mult, rng);
     z.route = route; z.pos.y = route ? sp.y : g.heightAt(z.pos.x, z.pos.z); z.root.position.y = z.pos.y; z.how = how || 'placed';
     if (route && route.length) { z.routeFrom = { x: z.pos.x, y: z.pos.y, z: z.pos.z }; z.routeD0 = Math.hypot(route[0].x - z.pos.x, route[0].z - z.pos.z); }
     z.lastP = z.lastP || new THREE.Vector3(); z.lastP.copy(z.pos); z.lastOk = true;
+    if (this.cast) (this.seenEver ||= new Set()).add(z.V.name); // (who has appeared in this session, for the tests)
     this.list.push(z); return z;
   }
   // walking a fixed path that is not ordinary floor: along the track bed, down off the far platform, up over the edge
@@ -548,7 +734,8 @@ export class Horde {
   nextWaypoint(z) { const wp = z.route.shift(); z.routeFrom = { x: z.pos.x, y: wp ? wp.y : z.pos.y, z: z.pos.z }; if (z.route.length) z.routeD0 = Math.hypot(z.route[0].x - z.pos.x, z.route[0].z - z.pos.z); }
   voice(z, dt, moved, pd) {
     const g = this.game;
-    z.groanT -= dt; if (z.groanT <= 0) { z.groanT = 3.5 + Math.random() * 6; if (pd < 34) g.audio.play(z.type === 'brute' ? 'groan_low' : z.type === 'runner' ? 'screech' : z.type === 'crawler' ? 'crawler' : z.type === 'bloater' ? 'bloat_gurgle' : 'groan', { pos: z.pos, vol: 0.55, rate: (z.type === 'brute' ? 0.75 : 0.85) + Math.random() * 0.4 }); }
+    z.groanT -= dt; if (z.groanT <= 0 && z.hunt) { z.groanT = 2 + Math.random() * 1.5; g.audio.play(z.type === 'brute' ? 'groan_low' : z.type === 'crawler' ? 'crawler' : z.type === 'bloater' ? 'bloat_gurgle' : 'groan', { pos: z.pos, vol: 0.75, ref: 7, roll: 0.55, rate: (z.type === 'brute' ? 0.75 : 0.85) + Math.random() * 0.3 }); } // the last one: heard from anywhere in the station, from where it is
+    else if (z.groanT <= 0) { z.groanT = 3.5 + Math.random() * 6; if (pd < 34) g.audio.play(z.type === 'brute' ? 'groan_low' : z.type === 'runner' ? 'screech' : z.type === 'crawler' ? 'crawler' : z.type === 'bloater' ? 'bloat_gurgle' : 'groan', { pos: z.pos, vol: 0.55, rate: (z.type === 'brute' ? 0.75 : 0.85) + Math.random() * 0.4 }); }
     if (z.speedNow > 0.4 && z.type !== 'crawler') { z.stepT = (z.stepT || 0) + moved; if (z.stepT > 1.1 * z.scale) { z.stepT = 0; if (pd < 14) g.audio.play('zstep', { pos: z.pos, vol: z.type === 'brute' ? 0.5 : 0.22, rate: z.type === 'brute' ? 0.6 : 0.9 + Math.random() * 0.3 }); } }
   }
   // where should this zombie walk to right now?
@@ -578,24 +765,28 @@ export class Horde {
       if (this.spawnT <= 0 && this.alive < this.cap) { this.spawnOne(this.queue.pop()); this.spawnT = this.interval * (0.6 + this.rng.r() * 0.8); }
     }
     const list = this.list;
+    if (g.aquaPatch) { // the Aqua Line: bite slots freed by those no longer biting; the last one (or two, after 8 s) comes for the player
+      for (const z of this.slots) if (z.state !== 'alive' || z.pd > 4) this.slots.delete(z);
+      if (this.active && !this.queue.length) { let n = 0; for (const z of list) if (z.state === 'alive' && !z.glass) n++; this.fewT = n > 0 && n <= 2 ? this.fewT + dt : 0; if (n === 1 || this.fewT > 8) for (const z of list) if (z.state === 'alive' && !z.hunt) { z.hunt = true; z.groanT = Math.min(z.groanT, 0.3 + Math.random() * 0.7); } }
+    }
     for (let i = list.length - 1; i >= 0; i--) {
       const z = list[i];
       if (z.state !== 'alive' && z.lastP) z.lastOk = false;
       if (z.state === 'alive') {
-        if (z.glass) { if (this.glassStep(z, dt, t) === false) { z.root.visible = false; this.pool[z.vi].push(z); list.splice(i, 1); continue; } }
+        if (z.glass) { if (this.glassStep(z, dt, t) === false) { this.putAway(z); list.splice(i, 1); continue; } }
         else if (z.route) this.followRoute(z, dt, t); else this.think(z, dt, t);
         // continuity: a living zombie never moves more than a metre in one step (no teleporting, no popping)
         if (z.lastP) { const j = z.lastP.distanceTo(z.pos); if (z.lastOk && j > 1.0) { g.zJumps = (g.zJumps || 0) + 1; if (g.zJumpLog && g.zJumpLog.length < 10) g.zJumpLog.push({ type: z.type, how: z.how, j: +j.toFixed(2), at: [+z.pos.x.toFixed(2), +z.pos.y.toFixed(2), +z.pos.z.toFixed(2)] }); } z.lastP.copy(z.pos); z.lastOk = true; }
       }
       else if (z.state === 'ragdoll') { z.ragStep(Math.min(dt, 0.033), g); }
-      else if (z.state === 'corpse') { z.corpseT += dt; if (z.sink) { z.sink += dt; for (const a of z.rag.p) a.y -= dt * 0.25; z.ragToBones(); if (z.sink > 2.2) { z.root.visible = false; z.rag = null; this.pool[z.vi].push(z); list.splice(i, 1); } } }
+      else if (z.state === 'corpse') { z.corpseT += dt; if (z.sink) { z.sink += dt; for (const a of z.rag.p) a.y -= dt * 0.25; z.ragToBones(); if (z.sink > 2.2) { this.putAway(z); list.splice(i, 1); } } }
     }
     // gas left by a burst bloater burns whoever stands in it
     for (let i = this.gas.length - 1; i >= 0; i--) { const c = this.gas[i]; c.t -= dt; c.tick -= dt; if (c.t <= 0) { this.gas.splice(i, 1); continue; } if (c.tick <= 0) { c.tick = 0.55; if (Math.hypot(pl.pos.x - c.x, pl.pos.z - c.z) < 2.3 && Math.abs(pl.pos.y - c.y) < 2) pl.hurt(5, c.x, c.z); } }
     // keep the number of bodies on the floor in check
     let corpses = 0; for (const z of list) if (z.state === 'corpse' && !z.sink) corpses++;
     if (corpses > g.maxCorpses) { let oldest = null; for (const z of list) if (z.state === 'corpse' && !z.sink && (!oldest || z.corpseT > oldest.corpseT)) oldest = z; if (oldest) oldest.sink = 0.001; }
-    if (this.variants[0].face) this.looks(dt);
+    if (this.cast) { this.looks(dt); if ((this.tidyT = (this.tidyT || 0) + dt) > 1) { this.tidyT = 0; this.tidy(); } }
   }
   think(z, dt, t) {
     const g = this.game, pl = g.player, T = z.T; z.age += dt;
@@ -608,23 +799,38 @@ export class Horde {
     for (const o of this.list) { if (o === z || o.state !== 'alive') continue; const ox = z.pos.x - o.pos.x, oz = z.pos.z - o.pos.z, d = Math.hypot(ox, oz), min = z.radius + o.radius + 0.25; if (d < min && d > 1e-4) { const k = (min - d) / min; sx += ox / d * k; sz += oz / d * k; } }
     let speed = z.speed; if (pd > 15 && z.type !== 'runner') speed *= 1 + Math.min(1, (pd - 15) / 10) * 0.9; // far away and half seen, they close the distance quicker
     if (z.stagger > 0) { z.stagger -= dt; speed *= 0.12; }
-    const reach = T.reach * (0.8 + z.scale * 0.2);
+    const reach = T.reach * (0.8 + z.scale * 0.2), aq = !!g.aquaPatch;
+    // (Aqua Line) only a few bite at once: a zombie needs one of the horde's slots (two at the first stops, then three) to
+    // close in and bite; the rest hold a ring a little further out, reaching and snarling, and take a slot as one frees
+    let slot = true, hold = 0;
+    if (aq) {
+      if (z.hunt) { speed *= 1.25; if (z.type === 'crawler') z.rise = damp(z.rise, 1, 3, dt); }
+      if (direct && pl.alive) {
+        slot = this.slots.has(z);
+        if (!slot && z.attackT < 0 && z.attackCd <= 0 && pd < reach + 0.7 && this.slots.size < (this.wave <= 2 ? 2 : 3)) { this.slots.add(z); slot = true; z.slotT = 2.5; }
+        if (slot && z.attackT < 0 && (z.slotT -= dt) <= 0) { this.slots.delete(z); slot = false; z.attackCd = Math.max(z.attackCd, 0.4); } // (given up: it could not get in)
+        if (!slot) hold = reach + 0.5;
+      } else if (this.slots.has(z)) this.slots.delete(z);
+      z.menace = damp(z.menace, hold && pd < hold + 0.6 ? 1 : 0, 4, dt);
+      if (hold && pd < hold + 0.6 && (z.menaceT -= dt) <= 0) { z.menaceT = 2 + Math.random() * 3; g.audio.play('snarl', { pos: z.pos, vol: 0.5, rate: 0.85 + Math.random() * 0.3, gap: 0.3 }); }
+    }
     if (z.attackT >= 0) {
       z.attackT += dt; speed *= 0.25;
       if (!z.didHit && z.attackT > T.atk * 0.47) { z.didHit = true; if (pd < reach + 0.35 && pl.alive && Math.abs(angleDelta(z.yaw, Math.atan2(pl.pos.x - z.pos.x, pl.pos.z - z.pos.z))) < 1.1) { pl.hurt(z.dmg, z.pos.x, z.pos.z); g.audio.play('bite', { pos: z.pos, vol: 0.9 }); } else g.audio.play('swipe', { pos: z.pos, vol: 0.5 }); }
-      if (z.attackT >= T.atk) { z.attackT = -1; z.attackCd = 0.7 + Math.random() * 0.7; }
+      if (z.attackT >= T.atk) { z.attackT = -1; z.attackCd = 0.7 + Math.random() * 0.7; if (aq) z.slotT = 0.3; } // (Aqua Line: its slot frees 0.3 s after the bite)
     } else {
       z.attackCd -= dt;
-      if (direct && pd < reach && z.attackCd <= 0 && pl.alive) { z.attackT = 0; z.didHit = false; g.audio.play(z.type === 'brute' ? 'brute_roar' : 'snarl', { pos: z.pos, vol: 0.8, rate: z.type === 'brute' ? 1 : 0.9 + Math.random() * 0.3 }); }
+      if (direct && pd < reach && z.attackCd <= 0 && pl.alive && slot) { z.attackT = 0; z.didHit = false; g.audio.play(z.type === 'brute' ? 'brute_roar' : 'snarl', { pos: z.pos, vol: 0.8, rate: z.type === 'brute' ? 1 : 0.9 + Math.random() * 0.3 }); }
     }
     if (!pl.alive) speed *= 0.35;
-    const stop = direct && pd < reach * 0.72;
-    const wx = stop ? 0 : (dx + sx * 1.4) * speed, wz = stop ? 0 : (dz + sz * 1.4) * speed;
+    const ring = hold > 0 && pd < hold, stop = direct && (pd < reach * 0.72 || ring);
+    let wx = stop ? 0 : (dx + sx * 1.4) * speed, wz = stop ? 0 : (dz + sz * 1.4) * speed;
+    if (ring) { const back = pd < hold - 0.25 ? 0.55 : 0; wx = (-dx * back + sx * 1.2) * speed; wz = (-dz * back + sz * 1.2) * speed; } // waiting its turn: back off to the ring, spread out round the player
     z.vel.x = damp(z.vel.x, wx, 6, dt); z.vel.z = damp(z.vel.z, wz, 6, dt);
     const ox = z.pos.x, oz = z.pos.z;
     g.moveBody(z.pos, z.vel.x * dt, z.vel.z * dt, z.radius, true);
     // never stand inside the player
-    { const ex = z.pos.x - pl.pos.x, ez = z.pos.z - pl.pos.z, ed = Math.hypot(ex, ez), minD = 0.85 + z.radius; if (ed < minD && ed > 1e-4 && pl.alive) g.moveBody(z.pos, ex / ed * (minD - ed), ez / ed * (minD - ed), z.radius, true); }
+    { const ex = z.pos.x - pl.pos.x, ez = z.pos.z - pl.pos.z, ed = Math.hypot(ex, ez), minD = 0.85 + z.radius + (aq ? Math.max(0, z.scale - 1) * 1.1 : 0); if (ed < minD && ed > 1e-4 && pl.alive) g.moveBody(z.pos, ex / ed * (minD - ed), ez / ed * (minD - ed), z.radius, true); }
     const moved = Math.hypot(z.pos.x - ox, z.pos.z - oz); z.speedNow = moved / Math.max(dt, 1e-4);
     // nudge sideways when blocked
     // blocked: first shuffle sideways, and if that does not free it, walk round by way of a point off to one side (never moved by magic)

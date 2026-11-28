@@ -22,6 +22,7 @@ import { blast as aquaBlast, bulletWear } from './aqua/damage.js';
 import { aquaStationConfig, STOPS, decayAt } from './aqua/line.js';
 import { U as AQUA_U } from './aqua/shading.js';
 import { trainLit, SPILL } from './aqua/trainlit.js';
+import { pickupModel } from './aqua/pickups.js';
 import { CEIL as TRAIN_CEIL } from './aqua/train/dims.js';
 
 const params = new URLSearchParams(location.search);
@@ -49,6 +50,7 @@ class Game {
     this.input = new Input(this.gfx.canvas, this);
     this.player = new Player(this.gfx.camera, this); if (saved.sens) this.player.sens = saved.sens;
     this.hud = new Hud(this); this.pa = AQUA ? new AquaPA(this) : new Announcer(this); this.silentVoice = params.has('mute'); // the recorded announcements; ?old=1 keeps the browser voice
+    if (AQUA) document.getElementById('cross').classList.add('aq'); // the Aqua Line's quieter hit marker (style.css)
     this.time = 0; this.mode = 'loading'; this.phase = 'idle'; this.phaseT = 0; this.wave = 0; this.stationIndex = 0; this.shiftZ = 0; this.timeScale = +(params.get('speed') || 1);
     this.fps = 60; this.frames = 0; this.fpsAcc = 0; this.showFps = params.has('fps'); this.drawCalls = 0; this.tris = 0; this.frameMs = [];
     this.adapt = !params.has('noadapt'); this.slowAcc = 0; this.slowN = 0; this.slowHits = 0;
@@ -96,15 +98,15 @@ class Game {
     await this.makeTrain();
     this.raycaster.layers.enableAll(); // shots test listed solids only, whatever layer they draw on (the train's sit on the no-mirror layer)
     this.tunnel = new Tunnel(this.ctx); this.scene.add(this.tunnel.group);
-    const [variants, wAssets] = await Promise.all([loadZombies(), loadWeaponAssets((params.get('plain') || '').split(',')), this.audio.ready, AQUA ? this.pa.ready : null]);
+    const [variants, wAssets] = await Promise.all([loadZombies(Math.max(1, +(params.get('wave') || 1))), loadWeaponAssets((params.get('plain') || '').split(',')), this.audio.ready, AQUA ? this.pa.ready : null]);
     this.horde = new Horde(this, variants);
     this.fx = new FX(this);
     this.weapons = new Weapons(this, wAssets);
     this.firstIndex = Math.max(1, +(params.get('wave') || 1));
     if (AQUA) { // everything lit gets the strip lighting; the view model and the tunnel stay out of the floor mirror
       aquaPatch(this.weapons.root, { vmFill: true }); aquaPatch(this.scene); this.weapons.root.traverse((o) => o.layers.set(3)); this.tunnel.group.traverse((o) => o.layers.set(1));
-      trainLit(this.weapons.root); trainLit(this.scene); for (const z of this.horde.list.concat(...this.horde.pool)) trainLit(z.root); // the gun, zombies, effects: lit by the car's strips when inside one
-      for (const z of this.horde.list.concat(...this.horde.pool)) z.root.traverse((o) => o.layers.set(2));
+      trainLit(this.weapons.root); trainLit(this.scene); for (const z of this.horde.all()) trainLit(z.root); // the gun, zombies, effects: lit by the car's strips when inside one
+      for (const z of this.horde.all()) z.root.traverse((o) => o.layers.set(2));
       this.fx.motes.layers.set(1); this.fx.beam.layers.set(1); // dust is not reflected in the floor (the low-resolution mirror turned each speck into a soft blob)
       this.zJumps = 0; this.zJumpLog = [];
     }
@@ -113,7 +115,7 @@ class Game {
     this.gfx.renderer.compile(this.scene, this.gfx.camera);
     this.mode = 'menu'; this.ready = true;
     this.hud.menu('start', { line: cfg0.line, best: this.best });
-    if (params.has('god')) this.player.god = true;
+    if (params.has('god') && TEST) this.player.god = true; // (scripted tests only: never in a real game)
     if (params.has('autostart')) this.onMenuGo('start');
   }
 
@@ -154,10 +156,10 @@ class Game {
   onLockChange(locked) { if (!locked && this.mode === 'play' && !TEST) { this.pa.stop(); this.mode = 'paused'; this.hud.menu('pause'); for (const k of Object.values(this.loops)) if (k) k.setVol(0); } }
   async startRun() {
     const fresh = this.stationIndex === this.firstIndex && !this.dirty && this.station;
-    this.horde.clear(); this.weapons.reset(); for (const p of this.pickups) this.scene.remove(p.mesh); this.pickups.length = 0;
+    this.horde.clear(); this.weapons.reset(); for (const p of this.pickups) this.losePickup(p); this.pickups.length = 0;
     this.stats = { kills: 0, headshots: 0, waves: 0, t0: this.time }; this.phase = 'intro'; this.phaseT = 0; this.trainState = 'away'; this.train.z = -400; this.shutDoors(); this.travel = 0; this.rideV = 0;
     if (this.nextStation) { this.nextStation.dispose(); this.nextStation = null; }
-    if (!fresh) { this.mode = 'loading'; this.hud.menu('loading', { text: 'Resetting the line…' }); await this.makeTrain(); await this.loadStation(this.firstIndex, false); this.hud.menu(null); this.mode = 'play'; this.phase = 'intro'; this.phaseT = 0; }
+    if (!fresh) { this.mode = 'loading'; this.hud.menu('loading', { text: 'Resetting the line…' }); await this.makeTrain(); await this.loadStation(this.firstIndex, false); await this.horde.prepareStop(this.firstIndex); this.hud.menu(null); this.mode = 'play'; this.phase = 'intro'; this.phaseT = 0; }
     this.dirty = true; this.wave = this.firstIndex; const S = this.station;
     this.route = [S.cfg.name]; this.audio.setSpace('station');
     if (S.start) this.player.reset(S.start.x, S.start.z, S.start.yaw); else this.player.reset(S.PW * 0.74, 0, Math.PI / 2 + 0.3); this.gfx.final.uniforms.uFade.value = 0;
@@ -246,7 +248,7 @@ class Game {
       const z = hit.zombie; const killed = this.horde.damage(z, w.dmg, hit.zone, dir, hit.point, w);
       this.fx.blood(hit.point, dir, hit.zone === 'head' ? 1.6 : 1); this.audio.play('hit_flesh', { pos: hit.point, vol: 0.7, gap: 0.04 });
       this.hud.hit(killed, hit.zone === 'head'); this.audio.play(hit.zone === 'head' ? 'headshot' : 'hitmark', { vol: 0.8, wet: 0 });
-      if (Math.random() < 0.55) { const h2 = this.raycast(hit.point, dir, 3.5, false); if (h2 && h2.parent && !h2.pane) this.fx.decal(h2.parent, h2.point, h2.normal, 0.5 + Math.random() * 0.7, [Math.floor(Math.random() * 4), 2]); else if (!h2 && S) { _v.copy(hit.point).addScaledVector(dir, 0.8); _v.y = this.groundAt(_v.x, _v.z); if (_v.y === 0 && _v.x > 0) this.fx.decal(S.group, _v, _n.set(0, 1, 0), 0.5 + Math.random() * 0.6, [Math.floor(Math.random() * 4), 2]); } }
+      if (AQUA) this.bloodOut(hit, dir, w); else if (Math.random() < 0.55) { const h2 = this.raycast(hit.point, dir, 3.5, false); if (h2 && h2.parent && !h2.pane) this.fx.decal(h2.parent, h2.point, h2.normal, 0.5 + Math.random() * 0.7, [Math.floor(Math.random() * 4), 2]); else if (!h2 && S) { _v.copy(hit.point).addScaledVector(dir, 0.8); _v.y = this.groundAt(_v.x, _v.z); if (_v.y === 0 && _v.x > 0) this.fx.decal(S.group, _v, _n.set(0, 1, 0), 0.5 + Math.random() * 0.6, [Math.floor(Math.random() * 4), 2]); } }
     } else {
       const surf = hit.surf || 'stone', fin = AQUA ? finishOf(hit) : null; // (Aqua Line: what it is made of decides the mark and what flies off)
       if (AQUA) aquaBurst(this, hit.point, hit.normal, fin, w, hitColour(S, hit, fin)); else this.fx.impact(hit.point, hit.normal, surf);
@@ -346,15 +348,41 @@ class Game {
     if (r < 0.22 && this.phase !== 'ride' && z.pos.x > 0.6 && z.pos.y > -0.2) this.dropPickup(z.pos.x, z.pos.z, r < 0.07 ? 'health' : 'ammo');
     if (this.phase === 'wave') this.setBoard();
   }
+  // Aqua Line: what comes out the far side of a hit lands on what is behind (a wall, a column, the platform glass) as a
+  // spatter turned the way the round went, smaller the further it flew; with nothing near, on the floor beyond
+  bloodOut(hit, dir, w) {
+    const S = this.station, pel = w.pellets > 1, h2 = this.raycast(hit.point, dir, 2.8, false), cell = [Math.random() * 3 | 0, 2];
+    if (h2 && h2.parent && (!h2.pane || h2.pane.owner !== this.train)) {
+      if (Math.random() < (pel ? 0.3 : 0.85)) {
+        const size = (0.36 + Math.random() * 0.5) * (1.15 - h2.t / 3.2) * (hit.zone === 'head' ? 0.85 : 1) * (h2.pane ? 1.2 : 1);
+        this.fx.decalAlong(h2.parent, h2.point, h2.normal, size, cell, dir);
+        if (!pel && Math.random() < 0.6) this.fx.decalAlong(h2.parent, h2.point, h2.normal, size * (0.5 + Math.random() * 0.25), [(cell[0] + 1 + (Math.random() * 2 | 0)) % 3, 2], dir, (Math.random() < 0.5 ? -1 : 1) * (0.25 + Math.random() * 0.3)); // a second, smaller, a little to one side: denser, still one way
+        if (Math.abs(h2.normal.y) < 0.5 && h2.t < 1.6 && Math.random() < (pel ? 0.25 : 0.6)) this.fx.runs(h2.parent, h2.point, h2.normal, size * (0.5 + Math.random() * 0.3)); // close behind: enough to run down the wall
+      }
+    }
+    else if (!h2 && S && Math.random() < (pel ? 0.2 : 0.5)) { _v.copy(hit.point).addScaledVector(dir, 0.6 + Math.random() * 0.8); _v.y = this.groundAt(_v.x, _v.z); if (_v.y === 0 && _v.x > 0) this.fx.decalAlong(S.group, _v, _n.set(0, 1, 0), 0.3 + Math.random() * 0.45, cell, dir); }
+  }
   onCorpse(z, chest) { // a pool of blood spreads under a body that has come to rest on the platform
     const S = this.station; if (!S || this.phase === 'ride' || chest.y > 0.4 || chest.x < 0.15) return;
+    if (AQUA) { // it creeps out from under the body over several seconds, away from a column or wall it lies against, and stays on the platform
+      const G = S.group.position, lx = chest.x - G.x, lz = chest.z - G.z; let ax = 0, az = 0;
+      for (const c of S.colliders || []) { const nx = Math.min(c.x1, Math.max(c.x0, lx)), nz = Math.min(c.z1, Math.max(c.z0, lz)), dx = lx - nx, dz = lz - nz, d = Math.hypot(dx, dz); if (d > 1e-4 && d < 1.2) { const k = (1.2 - d) / 1.2 / d; ax += dx * k; az += dz * k; } }
+      const a = (Math.hypot(ax, az) > 1e-3 ? Math.atan2(az, ax) : Math.random() * 6.28) + (Math.random() - 0.5) * 0.9, off = 0.2 + Math.random() * 0.15, size = 2.2 + Math.random() * 0.8;
+      const x = Math.min((S.PW ?? 1e9) - 0.65, Math.max((S.XN ?? -1e9) + 0.65, chest.x + Math.cos(a) * off));
+      this.fx.pool(S.group, _v.set(x, 0, chest.z + Math.sin(a) * off), size, [Math.floor(Math.random() * 4), 3], 6 + Math.random() * 4); return;
+    }
     this.fx.decal(S.group, _v.set(chest.x, 0, chest.z), _n.set(0, 1, 0), 0.9 + Math.random() * 0.7, [Math.floor(Math.random() * 4), 3]);
   }
   dropPickup(x, z, kind) {
+    if (AQUA) { // a real thing lying where it fell (aqua/pickups.js), lit like the rest
+      const g = pickupModel(kind); g.position.set(x, this.groundAt(x, z), z); g.rotation.y = Math.random() * 6.28; this.scene.add(g); if (this.aquaPatch) this.aquaPatch(g);
+      this.pickups.push({ mesh: g, kind, t: 0, x, z, still: true, glintT: 1 + Math.random() * 2 }); return;
+    }
     const g = new THREE.Group(); const m = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.2, 0.22), new THREE.MeshStandardMaterial({ color: kind === 'health' ? 0xe8e8e8 : 0x3f5a2c, roughness: 0.6, emissive: kind === 'health' ? 0x802020 : 0x304a10, emissiveIntensity: 0.9 })); g.add(m);
     const s = new THREE.Mesh(new THREE.BoxGeometry(0.345, 0.06, 0.225), new THREE.MeshBasicMaterial({ color: kind === 'health' ? 0xff2020 : 0xffc020 })); g.add(s); if (kind === 'health') g.add(new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.205, 0.225), s.material));
     g.position.set(x, 0.35, z); this.scene.add(g); if (this.aquaPatch) this.aquaPatch(g); this.pickups.push({ mesh: g, kind, t: 0, x, z });
   }
+  losePickup(p) { this.scene.remove(p.mesh); p.mesh.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); } // (each crate's boxes went nowhere: a few more GPU buffers every kill)
   nextPhase(p) { this.phase = p; this.phaseT = 0; }
   // the departure set piece, first cut: as the doors line plays, a late group comes at a run down the stairs and escalators for the
   // doorways by the player (3 at the first stop, about 8 by the last); the runners can make it aboard before the doors shut, the
@@ -478,10 +506,11 @@ class Game {
     const A = this.audio; this.nextPhase('ride'); this.departSeq = null; this.rideToken = (this.rideToken || 0) + 1; this.travel = 0; this.rideV = 0; this.rideD = RIDE_D; this.trainState = 'riding'; this.squealed = false; this.announced = false; this.arrivingSaid = false; this.swapped = false; this.arcNext = 5 + Math.random() * 5;
     if (DEPART) { // zombies that got aboard ride along; everyone else is left behind
       const h = this.horde, keep = h.list.filter((z) => z.state === 'alive' && (z.glass || this.train.carAt(z.pos.x, z.pos.z) >= 0)); // (and the ones on the glass, which run after it for a few metres)
-      for (const z of h.list) if (!keep.includes(z)) { z.root.visible = false; h.pool[z.vi].push(z); }
+      for (const z of h.list) if (!keep.includes(z)) h.putAway(z); // (let go of this stop: a body's ragdoll held it all in memory)
       h.list.length = 0; h.list.push(...keep); h.queue.length = 0; h.active = false; this.rideZombies = keep.length;
     } else this.horde.clear();
-    for (const p of this.pickups) this.scene.remove(p.mesh); this.pickups.length = 0;
+    this.horde.prepareStop(this.stationIndex + 1); // the next stop's cast, loaded and uploaded on the ride (the ones riding along stay)
+    for (const p of this.pickups) this.losePickup(p); this.pickups.length = 0;
     this.nextCfg = this.cfgOf(this.stationIndex + 1);
     const got = this.weapons.resupply(); const healed = this.player.health < this.player.maxHealth; this.player.health = Math.min(this.player.maxHealth, this.player.health + 45);
     this.hud.toast(got || healed ? 'Resupplied from the locker: ammunition and first aid' : 'All stocked up'); A.play('resupply', { vol: 0.7, wet: 0.2 }); if (healed) A.play('heal', { vol: 0.6, delay: 0.5, wet: 0.2 });
@@ -518,9 +547,17 @@ class Game {
     try {
       const N = await this.build(this.nextCfg, { spread: true });
       if (this.phase !== 'ride' || token !== this.rideToken) { N.dispose(); this.building = false; if (this.phase === 'ride' && this.swapped && !this.nextStation) this.buildNext(); return; }
-      N.group.position.z = this.rideD - this.travel; this.scene.add(N.group); this.nextStation = N; if (AQUA) { N.game = this; aquaPatch(N.group); }
-      this.applyLook(N, false); this.captureEnvFor(N);
-      try { await this.gfx.renderer.compileAsync(N.group, this.gfx.camera, this.scene); } catch (e) { /* compiles on first draw instead */ }
+      N.group.position.z = this.rideD - this.travel; this.nextStation = N; if (AQUA) { N.game = this; aquaPatch(N.group); }
+      this.applyLook(N, false);
+      // its programs compiled off the frame before it joins the scene (until then nothing draws it, so no frame waits on a
+      // compile): as the main view sees it, and (Aqua Line) as the train's inside capture sees it at the arrival, with no
+      // environment
+      const G = this.gfx, quiet = (frames) => { const p = G.compileQuiet(N.group, this.scene, frames); return p.catch(() => {}); }; // (a failure compiles on first draw instead)
+      await quiet(2);
+      if (AQUA) { const envS = this.scene.environment; this.scene.environment = null; let p; try { p = quiet(45); } finally { this.scene.environment = envS; } await p; } // (the compile itself is done before the first await)
+      else await new Promise((r) => setTimeout(r, 700));
+      if (this.nextStation !== N) return;
+      this.scene.add(N.group); this.captureEnvFor(N);
     } catch (e) { this.errors.push('buildNext: ' + String(e.stack || e)); console.error(e); } finally { this.building = false; }
   }
   gameOver() {
@@ -557,13 +594,18 @@ class Game {
   updatePickups(dt) {
     const pl = this.player;
     for (let i = this.pickups.length - 1; i >= 0; i--) {
-      const p = this.pickups[i]; p.t += dt; p.mesh.position.y = 0.35 + Math.sin(p.t * 3) * 0.06; p.mesh.rotation.y += dt * 1.6;
+      const p = this.pickups[i]; p.t += dt;
+      if (!p.still) { p.mesh.position.y = 0.35 + Math.sin(p.t * 3) * 0.06; p.mesh.rotation.y += dt * 1.6; }
+      else if ((p.glintT -= dt) <= 0) { // a faint glint now and then, only when the player is near enough to notice it
+        p.glintT = 2.2 + Math.random() * 2.5; const d = Math.hypot(pl.pos.x - p.x, pl.pos.z - p.z);
+        if (d < 7 && this.fx.add) { const y = p.mesh.position.y + (p.kind === 'health' ? 0.1 : 0.18), k = 1 - d / 9; this.fx.add.add(p.x + (Math.random() - 0.5) * 0.12, y, p.z + (Math.random() - 0.5) * 0.08, 0, 0.02, 0, 0.3, 0.025, 0.006, 0.55 * k, 0.53 * k, 0.48 * k, 0.6, 0, 0); }
+      }
       let take = false;
       if (Math.hypot(pl.pos.x - p.x, pl.pos.z - p.z) < 1.1 && pl.alive) {
         if (p.kind === 'health') { if (pl.health < pl.maxHealth) { pl.health = Math.min(pl.maxHealth, pl.health + 30); take = true; this.hud.toast('First aid +30'); this.audio.play('heal', { vol: 0.7, wet: 0.2 }); } }
         else { const order = [this.weapons.cur, 2, 1, 3].filter((k, j, a) => k !== 0 && a.indexOf(k) === j); for (const k of order) { const n = k === 1 ? 6 : k === 2 ? 30 : 1; if (this.weapons.addAmmo(k, n)) { take = true; this.hud.toast(`${WEAPONS[k].name}: +${n} ${k === 3 ? 'rocket' : 'rounds'}`); this.audio.play('pickup', { vol: 0.7, wet: 0.2 }); break; } } }
       }
-      if (take || p.t > 30) { this.scene.remove(p.mesh); this.pickups.splice(i, 1); }
+      if (take || p.t > 30) { this.losePickup(p); this.pickups.splice(i, 1); }
     }
   }
 
@@ -674,7 +716,8 @@ class Game {
       let dt = raw * this.timeScale; const n = Math.max(1, Math.ceil(dt / 0.034)); dt /= n;
       try { for (let i = 0; i < n; i++) this.step(dt); } catch (e) { if (this.errors.length < 20) this.errors.push('step: ' + String(e.stack || e)); console.error(e); }
     }
-    // safety net: if the picture cannot keep up, lower the render resolution a step (0.1, never below 0.6); step back up
+    // safety net: if the picture cannot keep up, first redraw the floor's reflection every other frame (Aqua Line), then
+    // lower the render resolution a step (0.1, never below 0.6); step back up
     // when there is clear headroom. It looks at the share of late frames as well as the average (a fanless laptop warming
     // up over minutes shows as more and more late frames before the average moves). At most one change in 20 s, so it
     // never visibly pumps; a step down that buys nothing (the browser holding the frame rate, say) is undone and tried
@@ -696,12 +739,15 @@ class Game {
         this.slowHits = avg > 19 || late > 0.08 ? this.slowHits + 1 : 0; this.fastHits = avg < 17.2 && late < 0.015 ? (this.fastHits || 0) + 1 : 0;
         if (this.scaleCapT && now - this.scaleCapT > 120) { this.scaleCap = null; this.scaleCapT = 0; } // (a cap from an earlier see-saw lapses after two minutes)
         if (this.trial) {
-          if (avg > this.trial.avg - 1 && late > this.trial.late * 0.75) { g.setScale(this.trial.scale); this.adaptWait = Math.min(320, this.adaptWait * 2); } // bought nothing: undo, wait longer
+          if (avg > this.trial.avg - 1 && late > this.trial.late * 0.75) { g.setScale(this.trial.scale); g.mirrorEvery = this.trial.mirror; this.adaptWait = Math.min(320, this.adaptWait * 2); } // bought nothing: undo, wait longer
           else this.adaptWait = 20;
           this.trial = null; this.slowHits = 0; this.adaptT = now;
         } else if (now - this.adaptT >= this.adaptWait) {
-          if (this.slowHits >= 2 && g.scale > 0.65) { this.trial = { avg, late, scale: g.scale }; if (this.steppedUp) { this.scaleCap = +(g.scale - 0.1).toFixed(2); this.scaleCapT = now; } g.setScale(Math.max(0.6, +(g.scale - 0.1).toFixed(2))); this.slowHits = 0; this.steppedUp = false; this.adaptT = now; }
+          // the first step costs no sharpness: the floor's reflection redrawn every other frame; only then the resolution
+          if (this.slowHits >= 2 && g.mirrorEvery === 1) { this.trial = { avg, late, scale: g.scale, mirror: 1 }; g.mirrorEvery = 2; this.slowHits = 0; this.adaptT = now; }
+          else if (this.slowHits >= 2 && g.scale > 0.65) { this.trial = { avg, late, scale: g.scale, mirror: g.mirrorEvery }; if (this.steppedUp) { this.scaleCap = +(g.scale - 0.1).toFixed(2); this.scaleCapT = now; } g.setScale(Math.max(0.6, +(g.scale - 0.1).toFixed(2))); this.slowHits = 0; this.steppedUp = false; this.adaptT = now; }
           else if (this.fastHits >= 10 && g.scale < (this.scaleCap ?? 1)) { g.setScale(+(g.scale + 0.1).toFixed(2)); this.fastHits = 0; this.steppedUp = true; this.adaptT = now; }
+          else if (this.fastHits >= 10 && g.scale >= 1 && g.mirrorEvery === 2) { g.mirrorEvery = 1; this.fastHits = 0; this.adaptT = now; }
         }
       }
     } else { this.slowAcc = 0; this.slowN = 0; this.slowLate = 0; }
@@ -716,7 +762,7 @@ class Game {
 const game = new Game(); window.__game = game; game.run();
 
 // ---------------------------------------------------------------- scripted-test hooks (used with ?test=1)
-game.test = {
+if (TEST) game.test = { // (only with ?test=1: a real game has no way into god mode or the rest)
   state: () => { const g = game, p = g.player; return { mode: g.mode, phase: g.phase, wave: g.wave, stop: g.stationIndex, station: g.station ? g.station.cfg.name : null, stationType: g.station ? g.station.cfg.id : null, health: Math.round(p.health), alive: p.alive, zombies: g.horde ? g.horde.alive : 0, remaining: g.horde ? g.horde.remaining : 0, bodies: g.horde ? g.horde.list.length : 0, train: g.trainState, trainZ: +g.train.z.toFixed(2), doors: +g.train.door.toFixed(2), travel: +g.travel.toFixed(1), rideD: g.rideD, pos: [+p.pos.x.toFixed(2), +p.pos.z.toFixed(2)], aboard: !!g.aboard, fps: +g.fps.toFixed(1), weapon: g.weapons ? g.weapons.def.id : null, mag: g.weapons ? g.weapons.st.mag : 0, kills: g.stats.kills, errors: g.errors, calls: g.drawCalls, tris: g.tris, quality: g.gfx.qualityName, scale: g.gfx.scale, aqua: AQUA, zJumps: g.zJumps || 0, zJumpLog: g.zJumpLog || [] }; },
   start: () => game.onMenuGo(game.mode === 'over' ? 'over' : 'start'),
   god: (b = true) => { game.player.god = b; },
@@ -729,9 +775,12 @@ game.test = {
   weapon: (i) => game.weapons.select(i, true),
   hurt: (n) => game.player.hurt(n, game.player.pos.x + 1, game.player.pos.z),
   speed: (k) => { game.timeScale = k; },
-  spawn: (type, x, z) => { game.horde.active = true; return !!game.horde.spawnOne(type, { x, z }); },
+  spawn: (type, x, z, who) => { const h = game.horde; h.active = true; h.forceChar = who || null; try { return !!h.spawnOne(type, { x, z }); } finally { h.forceChar = null; } },
+  // the cast: who is loaded, who is at this stop, and their maps' share of the GPU's memory (MB)
+  cast: () => { const C = game.horde.cast; return C ? { loaded: [...C.chars.keys()], roster: C.roster.slice(), mb: C.mb, seen: [...(game.horde.seenEver || [])], madeInPlay: game.horde.madeInPlay || 0, pooled: Object.values(game.horde.pool).reduce((n, p) => n + p.length, 0) } : null; },
+  prepareStop: (n, names) => game.horde.prepareStop(n, names), // (names: this stop's three besides commuter_01, for shots)
   // the zombies as drawn: level of detail, texture set, attack face, glint in the torch (commuter_01)
-  zlooks: () => game.horde.list.map((z) => ({ type: z.type, state: z.state, lod: z.lod ?? null, set: z.lookId ?? null, face: z.faceK != null ? +z.faceK.toFixed(2) : null, shine: z.shine != null ? +z.shine.toFixed(2) : null, d: +Math.hypot(z.pos.x - game.player.pos.x, z.pos.z - game.player.pos.z).toFixed(2) })),
+  zlooks: () => game.horde.list.map((z) => ({ type: z.type, who: z.V.name || null, state: z.state, lod: z.lod ?? null, set: z.lookId ?? null, face: z.faceK != null ? +z.faceK.toFixed(2) : null, shine: z.shine != null ? +z.shine.toFixed(2) : null, d: +Math.hypot(z.pos.x - game.player.pos.x, z.pos.z - game.player.pos.z).toFixed(2) })),
   nearest: () => { let b = null, bd = 1e9; const p = game.player.pos; for (const z of game.horde.list) { if (z.state !== 'alive') continue; const d = Math.hypot(z.pos.x - p.x, z.pos.z - p.z); if (d < bd) { bd = d; b = z; } } return b ? { x: b.pos.x, z: b.pos.z, d: bd, h: 1.45 * b.scale, type: b.type, hp: b.hp } : null; },
   sounds: () => ({ counts: game.audio.counts, stats: game.audio.stats, names: SOUND_NAMES, ctx: game.audio.ctx ? game.audio.ctx.state : 'none' }),
   frames: () => { const f = game.frameMs.slice().sort((a, b) => a - b); const n = f.length; return n ? { n, avg: +(f.reduce((a, b) => a + b, 0) / n).toFixed(2), p50: +f[n >> 1].toFixed(2), p95: +f[Math.floor(n * 0.95)].toFixed(2), p99: +f[Math.floor(n * 0.99)].toFixed(2), max: +f[n - 1].toFixed(2) } : null; },
