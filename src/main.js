@@ -153,7 +153,8 @@ class Game {
     if (kind === 'start' || kind === 'over' || kind === 'restart') this.startRun();
     if (!TEST) this.input.lock();
   }
-  onLockChange(locked) { if (!locked && this.mode === 'play' && !TEST) { this.pa.stop(); this.mode = 'paused'; this.hud.menu('pause'); for (const k of Object.values(this.loops)) if (k) k.setVol(0); } }
+  onLockChange(locked) { if (locked && this.mode === 'play' && !TEST) this.hud.toast('Move the mouse to look around · Esc to pause');
+    if (!locked && this.mode === 'play' && !TEST) { this.pa.stop(); this.mode = 'paused'; this.hud.menu('pause'); for (const k of Object.values(this.loops)) if (k) k.setVol(0); } }
   async startRun() {
     const fresh = this.stationIndex === this.firstIndex && !this.dirty && this.station;
     this.horde.clear(); this.weapons.reset(); for (const p of this.pickups) this.losePickup(p); this.pickups.length = 0;

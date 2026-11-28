@@ -92,7 +92,7 @@ export class Hud {
         ${this.deviceNote()}<button class="go" id="go">Click to start</button>
         <div class="foot">${data.best ? `Furthest so far: stop ${data.best.stop} (${data.best.name}), ${data.best.kills} kills` : 'Rockets damage the station and the train for good — mind where you stand.'}</div></div>`;
     } else if (kind === 'pause') {
-      o.innerHTML = `<div class="card"><div class="title sm">PAUSED</div>${this.controlsHtml()}${this.settingsHtml()}<button class="go" id="go">Click to resume</button><div class="foot"><a href="#" id="restart">Restart from the first station</a></div></div>`;
+      o.innerHTML = `<div class="card"><div class="title sm">PAUSED</div>${this.controlsHtml()}${this.settingsHtml()}<button class="go" id="go">Click to resume</button><div class="foot">The pointer hides while you play: the mouse turns your view. Esc brings the pointer back.<br><a href="#" id="restart">Restart from the first station</a></div></div>`;
     } else if (kind === 'over') {
       const s = data;
       o.innerHTML = `<div class="card"><div class="strip dead"><span class="bullet" style="background:${hex(s.line.color)}">${s.line.letter}</span><span>End of the line</span></div>

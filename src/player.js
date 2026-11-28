@@ -27,7 +27,12 @@ export class Input {
     document.addEventListener('pointerlockchange', () => { this.locked = document.pointerLockElement === dom; game.onLockChange(this.locked); });
     document.addEventListener('pointerlockerror', () => game.onLockChange(false));
   }
-  lock() { try { const p = this.dom.requestPointerLock({ unadjustedMovement: true }); if (p && p.catch) p.catch(() => { try { const p2 = this.dom.requestPointerLock(); if (p2 && p2.catch) p2.catch(() => {}); } catch (e) { /* ignore */ } }); } catch (e) { try { this.dom.requestPointerLock(); } catch (e2) { /* ignore */ } } }
+  // the ordinary pointer lock: raw ("unadjusted") mouse input only with ?raw=1, because many Windows laptop touchpads send
+  // none of it, so the pointer vanished and the view would not turn (macOS does not offer raw input at all)
+  lock() {
+    const raw = /[?&]raw=1/.test(location.search);
+    try { const p = raw ? this.dom.requestPointerLock({ unadjustedMovement: true }) : this.dom.requestPointerLock(); if (p && p.catch) p.catch(() => { if (!raw) return; try { const p2 = this.dom.requestPointerLock(); if (p2 && p2.catch) p2.catch(() => {}); } catch (e) { /* ignore */ } }); } catch (e) { try { this.dom.requestPointerLock(); } catch (e2) { /* ignore */ } }
+  }
   unlock() { if (document.pointerLockElement) document.exitPointerLock(); }
   down(code) { return this.keys.has(code); }
   hit(code) { return this.pressed.has(code); }
