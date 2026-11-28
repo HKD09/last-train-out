@@ -5,11 +5,22 @@ import { clamp } from './util.js';
 
 const VERT = `
   attribute vec4 aColor; attribute float aSize; uniform float uScale; varying vec4 vColor; varying float vFog; uniform float uFog;
-  void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = min(aSize * uScale / max(0.05, -mv.z), 900.0); vColor = aColor; float d = -mv.z; vFog = exp(-uFog * uFog * d * d); }`;
+  uniform float uLitOn, uAmb, uTorchI, uTorchC0, uTorchC1; uniform vec3 uTorchP, uTorchD; uniform vec4 uPools[4];
+  // smoke, dust and blood puffs are lit by what is around them: the hall's level, emergency pools, the torch cone
+  float litAt(vec3 p){
+    float l = uAmb;
+    for (int i = 0; i < 4; i++) { float d = length(p - uPools[i].xyz); l += uPools[i].w * clamp(1.0 - d / 5.0, 0.0, 1.0); }
+    vec3 v = p - uTorchP; float d = length(v); float c = dot(v / max(d, 1e-3), uTorchD);
+    l += uTorchI * smoothstep(uTorchC0, uTorchC1, c) / (1.0 + 0.04 * d * d);
+    return l;
+  }
+  void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = min(aSize * uScale / max(0.05, -mv.z), 900.0); vColor = aColor; if (uLitOn > 0.5) vColor.rgb *= min(litAt(position), 1.6); float d = -mv.z; vFog = exp(-uFog * uFog * d * d); }`;
 const FRAG = `
   uniform sampler2D uMap; varying vec4 vColor; varying float vFog; uniform float uAdd;
   void main(){ vec4 t = texture2D(uMap, gl_PointCoord); vec4 c = vec4(vColor.rgb, vColor.a * t.a); c.a *= mix(1.0, vFog, 0.7); if (uAdd > 0.5) { c.rgb *= c.a; c.a = 1.0; } if (c.a < 0.003 && uAdd < 0.5) discard; gl_FragColor = c; }`;
 
+// shared lighting for unlit effects (set each frame by FX.update when the game provides game.light)
+const LIT = { uLitOn: { value: 0 }, uAmb: { value: 1 }, uTorchI: { value: 0 }, uTorchC0: { value: 0.9 }, uTorchC1: { value: 0.97 }, uTorchP: { value: new THREE.Vector3() }, uTorchD: { value: new THREE.Vector3(0, 0, -1) }, uPools: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) } };
 class Particles {
   constructor(cap, tex, additive) {
     this.cap = cap; this.n = 0;
@@ -18,7 +29,7 @@ class Particles {
     this.col0 = new Float32Array(cap * 3);
     const g = this.geo = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.p, 3)); g.setAttribute('aColor', new THREE.BufferAttribute(this.c, 4)); g.setAttribute('aSize', new THREE.BufferAttribute(this.s, 1));
-    this.mat = new THREE.ShaderMaterial({ uniforms: { uMap: { value: tex }, uScale: { value: 600 }, uFog: { value: 0.015 }, uAdd: { value: additive ? 1 : 0 } }, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, blending: additive ? THREE.CustomBlending : THREE.NormalBlending });
+    this.mat = new THREE.ShaderMaterial({ uniforms: { uMap: { value: tex }, uScale: { value: 600 }, uFog: { value: 0.015 }, uAdd: { value: additive ? 1 : 0 }, ...LIT }, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, blending: additive ? THREE.CustomBlending : THREE.NormalBlending });
     if (additive) { this.mat.blendSrc = THREE.OneFactor; this.mat.blendDst = THREE.OneFactor; this.mat.blendEquation = THREE.AddEquation; }
     this.mesh = new THREE.Points(g, this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = additive ? 6 : 5;
   }
@@ -87,6 +98,7 @@ export class FX {
     const glow = lib.get('fx:glow', () => lib.tex(SG.glowTex(128), { repeat: false }), true);
     const smoke = lib.get('fx:smoke', () => lib.tex(SG.smokeTex(128), { repeat: false }), true);
     this.add = new Particles(1400, glow, true); this.alpha = new Particles(900, smoke, false);
+    this.add.mat.uniforms = { ...this.add.mat.uniforms, uLitOn: { value: 0 } }; // sparks, fire, flashes give their own light
     scene.add(this.alpha.mesh, this.add.mesh);
     // tracers
     const tg = new THREE.BufferGeometry(); // two crossed quads along +Z, unit length
@@ -106,6 +118,12 @@ export class FX {
     const mn = 260, mp = new Float32Array(mn * 3); for (let i = 0; i < mn * 3; i++) mp[i] = (Math.random() - 0.5) * 14;
     const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.BufferAttribute(mp, 3));
     this.motes = new THREE.Points(mg, new THREE.PointsMaterial({ map: glow, size: 0.035, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, color: 0xcfd8dc, fog: false })); this.motes.frustumCulled = false; scene.add(this.motes);
+    this.moteCol = null; // per-mote light, made on first use when the game reports light levels (game.light)
+    // dust caught in the torch beam: fine pinpoints that live only inside the cone (Aqua Line, where the game reports light)
+    const bn = 900, bp = new Float32Array(bn * 3).fill(-999), bc = new Float32Array(bn * 3), bgm = new THREE.BufferGeometry();
+    bgm.setAttribute('position', new THREE.BufferAttribute(bp, 3)); bgm.setAttribute('color', new THREE.BufferAttribute(bc, 3));
+    this.beam = new THREE.Points(bgm, new THREE.PointsMaterial({ map: glow, size: 0.011, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, vertexColors: true, fog: false }));
+    this.beam.frustumCulled = false; this.beam.visible = false; scene.add(this.beam); this.beamAge = new Float32Array(bn).fill(-1); this.beamV = new Float32Array(bn * 3);
     this.fires = []; this.emitters = []; this.debris = null; this.batches = new Map(); this.muzzleT = 0; this.blastT = 0; this.blastI = 0;
     this.scorchMat = null;
   }
@@ -114,23 +132,25 @@ export class FX {
     this.debris = null; this.fires.length = 0; this.emitters.length = 0;
     if (!S) return;
     const mk = (geo, cap, o = {}) => { const mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, ...o }), cap); mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3); mesh.count = 0; mesh.frustumCulled = false; mesh.castShadow = true; mesh.receiveShadow = true; S.group.add(mesh); return { mesh, cap, n: 0, i: 0 }; };
-    this.debris = { S, active: [], sets: { chunk: mk(new THREE.DodecahedronGeometry(1, 0), 640), can: mk(new THREE.CylinderGeometry(0.5, 0.5, 1, 8), 48, { roughness: 0.35, metalness: 0.6 }), plank: mk(new THREE.BoxGeometry(1, 1, 1), 96, { roughness: 0.8 }) } };
+    this.debris = { S, active: [], sets: { chunk: mk(new THREE.DodecahedronGeometry(1, 0), S.aqua ? 900 : 640), can: mk(new THREE.CylinderGeometry(0.5, 0.5, 1, 8), 48, { roughness: 0.35, metalness: 0.6 }), plank: mk(new THREE.BoxGeometry(1, 1, 1), S.aqua ? 240 : 96, { roughness: 0.8 }), bead: mk(new THREE.BoxGeometry(1, 1, 1), 420, { roughness: 0.12, metalness: 0.1 }) } };
+    if (S.aqua) this.debris.sets.chip = mk(new THREE.DodecahedronGeometry(1, 0), 360); // (Aqua Line: bullet chips)
   }
   batch(parent, kind) {
     const key = parent.uuid + kind; let b = this.batches.get(key);
     if (!b || b.mesh.parent !== parent) {
       const DM = this.game.decalMats;
       if (kind === 'scorch' && !this.scorchMat) { const t = this.game.lib.get('fx:scorch', () => this.game.lib.tex(SG.scorchTex(), { repeat: false }), true); this.scorchMat = new THREE.MeshStandardMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, roughness: 1 }); }
-      b = new DecalBatch(parent, kind === 'scorch' ? this.scorchMat : DM.atlas, kind === 'scorch' ? 24 : parent.userData.prop ? 28 : 260); this.batches.set(key, b);
+      b = new DecalBatch(parent, kind === 'scorch' ? this.scorchMat : DM.atlas, kind === 'scorch' ? 24 : parent.userData.prop ? 28 : this.game.aquaPatch ? 480 : 260); this.batches.set(key, b); // (the Aqua Line's marks are small: more of them)
+      if (this.game.aquaPatch) { this.game.aquaPatch(b.mesh); b.mesh.layers.set(kind === 'atlasW' ? 0 : 1); } // lit like the rest; floor marks not doubled in the floor mirror, wall marks shown in it
     }
     return b;
   }
   // world-space point/normal; parent is the group the surface belongs to
   decal(parent, wp, wn, size, cell, rot = Math.random() * 6.28) {
     const p = parent.worldToLocal(_p.copy(wp));
-    this.batch(parent, 'atlas').add(p, wn, size, rot, CELL(cell[0], cell[1]));
+    this.batch(parent, this.game.aquaPatch && Math.abs(wn.y) < 0.7 ? 'atlasW' : 'atlas').add(p, wn, size, rot, CELL(cell[0], cell[1]));
   }
-  clearDecals(parent, localPoint, r) { const b = this.batches.get(parent.uuid + 'atlas'); if (b && b.mesh.parent === parent) b.clearNear(localPoint, r); }
+  clearDecals(parent, localPoint, r) { for (const k of ['atlas', 'atlasW']) { const b = this.batches.get(parent.uuid + k); if (b && b.mesh.parent === parent) b.clearNear(localPoint, r); } }
   scorch(parent, wp, wn, size) { const p = parent.worldToLocal(_p.copy(wp)); this.batch(parent, 'scorch').add(p, wn, size, Math.random() * 6.28, [0, 0, 1, 1]); }
 
   tracer(from, to, color = 0xffd9a0, w = 0.028, life = 0.11) {
@@ -185,6 +205,16 @@ export class FX {
       const face = Math.random() < 0.35; // most of what comes off a wall is the grey bed behind the glaze
       this.piece('chunk', localPos, normal, power, _s.set(s * (0.7 + Math.random()), s * (0.4 + Math.random() * 0.6), s * (0.7 + Math.random())), face ? color : _grey, face ? 0.5 + Math.random() * 0.35 : 0.6 + Math.random() * 0.6);
     }
+  }
+  // stone chips knocked out by a round (Aqua Line): a few grains of the surface's colour, skittering off
+  chips(localPos, normal, color, count = 3) {
+    if (!this.debris || !this.debris.sets.chip) return;
+    for (let i = 0; i < count; i++) { const s = 0.0025 + Math.random() * Math.random() * 0.007; this.piece('chip', localPos, normal, 1.6 + Math.random() * 1.8, _s.set(s * (0.7 + Math.random() * 0.6), s * (0.5 + Math.random() * 0.4), s * (0.7 + Math.random() * 0.6)), color, 0.85 + Math.random() * 0.25); }
+  }
+  // toughened glass crumbling into small cubes: a spray out of the frame and a heap that settles at its foot
+  beads(localPos, normal, w = 1.5, h = 2) {
+    const c = _col.setRGB(0.55, 0.66, 0.64);
+    for (let i = 0; i < 70; i++) { _p.copy(localPos); _p.y += (Math.random() - 0.5) * h * 0.8; _p.z += (Math.random() - 0.5) * w * 0.9; const s = 0.008 + Math.random() * 0.012; this.piece('bead', _p, normal, 0.6 + Math.random() * 2.2, _s.set(s, s * 0.8, s), c, 0.8 + Math.random() * 0.5, i % 9 === 0 ? 'hit_glass' : null); }
   }
   // drink cans tumbling out of a machine
   cans(localPos, normal, count = 8) {
@@ -265,7 +295,7 @@ export class FX {
       const S = D.S;
       for (let i = D.active.length - 1; i >= 0; i--) {
         const o = D.active[i]; o.t += dt; o.v.y -= o.grav * dt; if (o.grav < 6) { o.v.x *= 1 - 2 * dt; o.v.z *= 1 - 2 * dt; if (o.v.y < -1.2) o.v.y = -1.2; } o.p.addScaledVector(o.v, dt); o.r.x += o.w.x * dt; o.r.y += o.w.y * dt; o.r.z += o.w.z * dt;
-        const flat = o.set !== D.sets.chunk;
+        const flat = o.set !== D.sets.chunk && o.set !== D.sets.chip;
         const gy = g.groundAt(o.p.x, o.p.z) + (flat ? Math.min(o.s.x, o.s.y, o.s.z) * 0.5 + 0.004 : o.s.y * 0.6); let done = false;
         if (o.p.y < gy) { o.p.y = gy; if (o.snd && o.v.y < -1.5 && !o.rang) { o.rang = true; g.audio.play(o.snd, { pos: _p.set(o.p.x, o.p.y, o.p.z + S.group.position.z), vol: 0.45, gap: 0.07, rate: 0.9 + Math.random() * 0.3 }); } o.v.y *= -0.3; o.v.x *= 0.55; o.v.z *= 0.55; o.w.multiplyScalar(0.4); if (o.v.lengthSq() < 0.3 || o.t > 5) done = true; }
         if (o.p.x > S.PW - 0.1 && !g.inCorridor(o.p.x, o.p.z)) { o.p.x = S.PW - 0.1; o.v.x *= -0.4; } if (o.p.x < S.xFar + 0.1) { o.p.x = S.xFar + 0.1; o.v.x *= -0.4; }
@@ -273,6 +303,28 @@ export class FX {
         _q.setFromEuler(o.r); _m.compose(o.p, _q, o.s); o.set.mesh.setMatrixAt(o.k, _m); o.set.mesh.instanceMatrix.needsUpdate = true;
         if (done) D.active.splice(i, 1);
       }
+    }
+    // light for unlit effects: dust motes only show where there is light to catch them
+    const GL = g.light;
+    if (GL) {
+      const f = g.gfx.lights.flash, S = g.station; LIT.uLitOn.value = 1; LIT.uAmb.value = GL.amb;
+      _a.setFromMatrixPosition(GL.cam.matrixWorld); LIT.uTorchP.value.copy(_a); GL.cam.getWorldDirection(LIT.uTorchD.value);
+      LIT.uTorchI.value = GL.flashI * 0.22; LIT.uTorchC0.value = Math.cos(0.42); LIT.uTorchC1.value = Math.cos(0.42 * 0.35);
+      const pools = S && S.emergency && S.aqua ? S.aqua.st.emerg.filter((e) => !e.dead) : [];
+      const gz = S ? S.group.position.z : 0; for (let i = 0; i < 4; i++) { const e = pools.length ? pools.map((e) => [e, Math.hypot(S.OX + e.x - _a.x, e.z + gz - _a.z)]).sort((x, y) => x[1] - y[1])[i] : null; if (e) LIT.uPools.value[i].set(S.OX + e[0].x, e[0].y - 0.6, e[0].z + gz, 0.35 * (e[0].k ?? 1)); else LIT.uPools.value[i].set(0, -99, 0, 0); }
+      if (!this.moteCol) { // lit dust: a third of the old size and fainter (the beam's own dust is below)
+        this.moteCol = new Float32Array(this.motes.geometry.attributes.position.count * 3); this.motes.geometry.setAttribute('color', new THREE.BufferAttribute(this.moteCol, 3));
+        this.motes.material.vertexColors = true; this.motes.material.color.set(0xcfd8dc); this.motes.material.size = 0.012; this.motes.material.opacity = 0.4; this.motes.material.needsUpdate = true;
+      }
+      const mp = this.motes.geometry.attributes.position.array, mc = this.moteCol, tp = LIT.uTorchP.value, td = LIT.uTorchD.value, c0 = LIT.uTorchC0.value, c1 = LIT.uTorchC1.value;
+      for (let i = 0; i < mp.length; i += 3) {
+        const vx = mp[i] - tp.x, vy = mp[i + 1] - tp.y, vz = mp[i + 2] - tp.z, d = Math.hypot(vx, vy, vz) || 1e-3, c = (vx * td.x + vy * td.y + vz * td.z) / d;
+        const cone = clamp((c - c0) / (c1 - c0), 0, 1); let l = Math.min(1, GL.amb * 0.9) + GL.flashI * 0.12 * cone * cone * (3 - 2 * cone) / (1 + 0.03 * d * d);
+        for (const P of LIT.uPools.value) if (P.w > 0) l += P.w * Math.max(0, 1 - Math.hypot(mp[i] - P.x, mp[i + 1] - P.y, mp[i + 2] - P.z) / 4);
+        mc[i] = mc[i + 1] = mc[i + 2] = Math.min(1.4, l);
+      }
+      this.motes.geometry.attributes.color.needsUpdate = true;
+      this.updateBeam(dt, t, GL, tp, td);
     }
     // motes drift and wrap around the camera
     const mp = this.motes.geometry.attributes.position.array, cp = cam.position;
@@ -286,6 +338,29 @@ export class FX {
   }
 }
 const rnd = (a) => (Math.random() - 0.5) * 2 * a;
+// torch-beam dust: kept inside the cone in world space (so it hangs in the air as the light sweeps through it); a speck
+// that leaves the cone is put back somewhere else in it and fades in; closer than a metre it fades out (no blobs)
+const _bf = new THREE.Vector3(), _bu = new THREE.Vector3(), _br = new THREE.Vector3(), BEAM = { a: 0.4, d0: 0.8, d1: 5.5 };
+FX.prototype.updateBeam = function (dt, t, GL, tp, td) {
+  const B = this.beam, on = GL.flashI > 0.05; B.visible = on; if (!on) { this.beamAge.fill(-1); return; }
+  const pos = B.geometry.attributes.position.array, col = B.geometry.attributes.color.array, age = this.beamAge, vel = this.beamV, n = age.length;
+  _bf.copy(td).normalize(); _br.set(-_bf.z, 0, _bf.x); if (_br.lengthSq() < 1e-4) _br.set(1, 0, 0); _br.normalize(); _bu.crossVectors(_br, _bf);
+  const ta = Math.tan(BEAM.a * 0.92), c0 = Math.cos(BEAM.a), c1 = Math.cos(BEAM.a * 0.35), k = Math.min(1.5, GL.flashI * 0.12);
+  for (let i = 0; i < n; i++) {
+    const j = 3 * i; let x = pos[j] - tp.x, y = pos[j + 1] - tp.y, z = pos[j + 2] - tp.z, d = Math.hypot(x, y, z) || 1e-3, c = (x * _bf.x + y * _bf.y + z * _bf.z) / d;
+    if (age[i] < 0 || c < Math.cos(BEAM.a * 1.08) || d < 0.35 || d > BEAM.d1 + 0.5) { // (re)seed somewhere in the cone, more of them near the torch where they are seen
+      const r = Math.sqrt(Math.random()) * ta, th = Math.random() * 6.2832, dd = BEAM.d0 + (BEAM.d1 - BEAM.d0) * Math.pow(Math.random(), 2.2), u = Math.cos(th) * r, v = Math.sin(th) * r, L = Math.hypot(1, u, v);
+      x = (_bf.x + _br.x * u + _bu.x * v) * dd / L; y = (_bf.y + _br.y * u + _bu.y * v) * dd / L; z = (_bf.z + _br.z * u + _bu.z * v) * dd / L;
+      pos[j] = tp.x + x; pos[j + 1] = tp.y + y; pos[j + 2] = tp.z + z; d = dd; c = 1 / L; age[i] = 0;
+      vel[j] = rnd(0.035); vel[j + 1] = rnd(0.02) - 0.01; vel[j + 2] = rnd(0.035);
+    }
+    age[i] += dt; pos[j] += (vel[j] + Math.sin(t * 0.7 + i) * 0.012) * dt; pos[j + 1] += vel[j + 1] * dt; pos[j + 2] += (vel[j + 2] + Math.cos(t * 0.6 + i * 1.7) * 0.012) * dt;
+    const cone = clamp((c - c0) / (c1 - c0), 0, 1), near = clamp((d - 0.55) / 0.6, 0, 1), fade = Math.min(1, age[i] / 0.5);
+    const l = k * cone * cone * (3 - 2 * cone) * near * fade * (0.35 + 0.65 * Math.abs(Math.sin(i * 12.9898))) * (0.6 + 0.4 * Math.sin(t * 2.3 + i * 4.1)) / (1 + 0.05 * d * d); // each speck its own glint, turning as it drifts
+    col[j] = l; col[j + 1] = l * 0.93; col[j + 2] = l * 0.82; // warm, like the torch
+  }
+  B.geometry.attributes.position.needsUpdate = true; B.geometry.attributes.color.needsUpdate = true;
+};
 const _col = new THREE.Color(), _grey = new THREE.Color(0x5e5952);
 const _rd = new THREE.Vector3();
 function rdir() { const u = Math.random() * 2 - 1, a = Math.random() * 6.283, s = Math.sqrt(1 - u * u); return _rd.set(Math.cos(a) * s, u, Math.sin(a) * s); }

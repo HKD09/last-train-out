@@ -25,6 +25,8 @@ export class Hud {
   show(v) { this.el.classList.toggle('hidden', !v); }
   station(cfg, index) { $('#pl-b').textContent = cfg.line.letter; $('#pl-b').style.background = hex(cfg.line.color); this.set('pl-name', cfg.name); this.set('pl-sub', `Stop ${index} · ${cfg.line.name}`); }
   banner(text, sub = '', secs = 3) { const b = $('#banner'); b.innerHTML = `<div class="big">${text}</div>${sub ? `<div class="sub">${sub}</div>` : ''}`; b.classList.remove('show'); void b.offsetWidth; b.classList.add('show'); this.bannerT = secs; }
+  // a key hint low in the middle ("G  sit down")
+  prompt(text) { if (this.cache.prompt === text) return; this.cache.prompt = text; let p = document.getElementById('prompt'); if (!p) { p = document.createElement('div'); p.id = 'prompt'; Object.assign(p.style, { position: 'absolute', left: '50%', bottom: '27%', transform: 'translateX(-50%)', padding: '5px 12px', background: 'rgba(8,9,10,0.6)', color: '#f1f1ee', font: '600 clamp(12px, 1.1vw, 16px)/1.3 "Helvetica Neue", Helvetica, Arial, sans-serif', letterSpacing: '0.06em', pointerEvents: 'none', transition: 'opacity 0.2s' }); this.el.appendChild(p); } p.textContent = text; p.style.opacity = text ? '1' : '0'; }
   objective(text) { if (this.cache.obj === text) return; this.cache.obj = text; const o = $('#objective'); o.textContent = text; o.classList.toggle('show', !!text); }
   toast(text) { const t = $('#toast'); t.textContent = text; t.classList.remove('show'); void t.offsetWidth; t.classList.add('show'); this.toastT = 2.2; }
   caption(text, secs = 4) { const c = $('#caption'); c.textContent = text; c.classList.add('show'); this.capT = secs; }

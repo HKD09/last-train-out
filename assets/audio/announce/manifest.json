@@ -1,0 +1,800 @@
+{
+ "mr": {
+  "arriving_north": {
+   "text": "कृपया लक्ष द्या. आरे जे व्ही एल आर ला जाणारी ट्रेन, प्लॅटफॉर्म नंबर दोन वर, प्रवेश करत आहे.",
+   "seconds": 9.07
+  },
+  "arriving_south": {
+   "text": "कृपया लक्ष द्या. कफ परेड ला जाणारी ट्रेन, प्लॅटफॉर्म नंबर एक वर, प्रवेश करत आहे.",
+   "seconds": 8.04
+  },
+  "doors_closing": {
+   "text": "कृपया दरवाजापासून दूर उभे रहा.",
+   "seconds": 2.66
+  },
+  "emergency": {
+   "text": "कृपया लक्ष द्या. आपत्कालीन परिस्थितीमुळे ट्रेन सेवा थांबवण्यात आली आहे. कृपया शांत रहा.",
+   "seconds": 8.82
+  },
+  "escalator_safety": {
+   "text": "स्वयंचलित जिन्याचा वापर करताना सतर्क रहा. हँडरेल पकडून, तोल सांभाळा. पाय ठेवताना रेषेच्या आत ठेवा. मुलांना धरून ठेवा.",
+   "seconds": 13.08
+  },
+  "last_station": {
+   "text": "हे शेवटचे स्थानक आहे. सर्व प्रवाशांनी कृपया येथे उतरावे.",
+   "seconds": 5.59
+  },
+  "last_train": {
+   "text": "कृपया लक्ष द्या. ही शेवटची ट्रेन आहे.",
+   "seconds": 3.75
+  },
+  "leaving_north": {
+   "text": "आरे जे व्ही एल आर ला जाणारी ट्रेन, प्लॅटफॉर्म नंबर दोन वरून सुटेल.",
+   "seconds": 5.58
+  },
+  "leaving_south": {
+   "text": "कफ परेड ला जाणारी ट्रेन, प्लॅटफॉर्म नंबर एक वरून सुटेल.",
+   "seconds": 4.51
+  },
+  "nearest_exit": {
+   "text": "कृपया जवळच्या बाहेर जाण्याच्या मार्गाकडे जा.",
+   "seconds": 3.05
+  },
+  "next_aarey_jvlr": {
+   "text": "पुढील स्थानक, आरे जे व्ही एल आर.",
+   "seconds": 4.32
+  },
+  "name_aarey_jvlr": {
+   "text": "आरे जे व्ही एल आर.",
+   "seconds": 2.5
+  },
+  "next_acharya_atre_chowk": {
+   "text": "पुढील स्थानक, आचार्य अत्रे चौक.",
+   "seconds": 3.55
+  },
+  "name_acharya_atre_chowk": {
+   "text": "आचार्य अत्रे चौक.",
+   "seconds": 1.77
+  },
+  "next_airport_t1": {
+   "text": "पुढील स्थानक, सी एस एम आय विमानतळ टी वन.",
+   "seconds": 5.24
+  },
+  "name_airport_t1": {
+   "text": "सी एस एम आय विमानतळ टी वन.",
+   "seconds": 3.44
+  },
+  "next_airport_t2": {
+   "text": "पुढील स्थानक, सी एस एम आय विमानतळ टी टू.",
+   "seconds": 5.34
+  },
+  "name_airport_t2": {
+   "text": "सी एस एम आय विमानतळ टी टू.",
+   "seconds": 3.52
+  },
+  "next_bandra_colony": {
+   "text": "पुढील स्थानक, वांद्रे कॉलनी.",
+   "seconds": 2.98
+  },
+  "name_bandra_colony": {
+   "text": "वांद्रे कॉलनी.",
+   "seconds": 1.27
+  },
+  "next_bkc": {
+   "text": "पुढील स्थानक, वांद्रे कुर्ला संकुल.",
+   "seconds": 3.48
+  },
+  "name_bkc": {
+   "text": "वांद्रे कुर्ला संकुल.",
+   "seconds": 1.81
+  },
+  "next_churchgate": {
+   "text": "पुढील स्थानक, चर्चगेट.",
+   "seconds": 2.72
+  },
+  "name_churchgate": {
+   "text": "चर्चगेट.",
+   "seconds": 0.94
+  },
+  "next_csmt": {
+   "text": "पुढील स्थानक, सी एस एम टी मेट्रो.",
+   "seconds": 4.03
+  },
+  "name_csmt": {
+   "text": "सी एस एम टी मेट्रो.",
+   "seconds": 2.27
+  },
+  "next_cuffe_parade": {
+   "text": "पुढील स्थानक, कफ परेड.",
+   "seconds": 2.86
+  },
+  "name_cuffe_parade": {
+   "text": "कफ परेड.",
+   "seconds": 1.02
+  },
+  "next_dadar": {
+   "text": "पुढील स्थानक, दादर.",
+   "seconds": 2.46
+  },
+  "name_dadar": {
+   "text": "दादर.",
+   "seconds": 0.74
+  },
+  "next_dharavi": {
+   "text": "पुढील स्थानक, धारावी.",
+   "seconds": 2.51
+  },
+  "name_dharavi": {
+   "text": "धारावी.",
+   "seconds": 0.89
+  },
+  "next_girgaon": {
+   "text": "पुढील स्थानक, गिरगाव.",
+   "seconds": 2.53
+  },
+  "name_girgaon": {
+   "text": "गिरगाव.",
+   "seconds": 0.88
+  },
+  "next_grant_road": {
+   "text": "पुढील स्थानक, ग्रँट रोड.",
+   "seconds": 2.73
+  },
+  "name_grant_road": {
+   "text": "ग्रँट रोड.",
+   "seconds": 1.3
+  },
+  "next_hutatma_chowk": {
+   "text": "पुढील स्थानक, हुतात्मा चौक.",
+   "seconds": 3.06
+  },
+  "name_hutatma_chowk": {
+   "text": "हुतात्मा चौक.",
+   "seconds": 1.24
+  },
+  "next_jagannath_shankar_sheth": {
+   "text": "पुढील स्थानक, जगन्नाथ शंकर शेठ मेट्रो.",
+   "seconds": 4.18
+  },
+  "name_jagannath_shankar_sheth": {
+   "text": "जगन्नाथ शंकर शेठ मेट्रो.",
+   "seconds": 2.45
+  },
+  "next_kalbadevi": {
+   "text": "पुढील स्थानक, काळबादेवी.",
+   "seconds": 2.57
+  },
+  "name_kalbadevi": {
+   "text": "काळबादेवी.",
+   "seconds": 1.03
+  },
+  "next_mahalaxmi": {
+   "text": "पुढील स्थानक, महालक्ष्मी.",
+   "seconds": 2.84
+  },
+  "name_mahalaxmi": {
+   "text": "महालक्ष्मी.",
+   "seconds": 1.09
+  },
+  "next_marol_naka": {
+   "text": "पुढील स्थानक, मरोळ नाका.",
+   "seconds": 2.88
+  },
+  "name_marol_naka": {
+   "text": "मरोळ नाका.",
+   "seconds": 1.21
+  },
+  "next_midc_andheri": {
+   "text": "पुढील स्थानक, एम आय डी सी अंधेरी.",
+   "seconds": 4.17
+  },
+  "name_midc_andheri": {
+   "text": "एम आय डी सी अंधेरी.",
+   "seconds": 2.36
+  },
+  "next_sahar_road": {
+   "text": "पुढील स्थानक, सहार रोड.",
+   "seconds": 2.81
+  },
+  "name_sahar_road": {
+   "text": "सहार रोड.",
+   "seconds": 1.1
+  },
+  "next_santacruz": {
+   "text": "पुढील स्थानक, सांताक्रूझ मेट्रो.",
+   "seconds": 3.32
+  },
+  "name_santacruz": {
+   "text": "सांताक्रूझ मेट्रो.",
+   "seconds": 1.6
+  },
+  "next_science_centre": {
+   "text": "पुढील स्थानक, सायन्स सेंटर.",
+   "seconds": 3.06
+  },
+  "name_science_centre": {
+   "text": "सायन्स सेंटर.",
+   "seconds": 1.37
+  },
+  "next_seepz": {
+   "text": "पुढील स्थानक, सीप्झ.",
+   "seconds": 2.66
+  },
+  "name_seepz": {
+   "text": "सीप्झ.",
+   "seconds": 0.94
+  },
+  "next_shitaladevi": {
+   "text": "पुढील स्थानक, शीतलादेवी मंदिर.",
+   "seconds": 3.38
+  },
+  "name_shitaladevi": {
+   "text": "शीतलादेवी मंदिर.",
+   "seconds": 1.69
+  },
+  "next_siddhivinayak": {
+   "text": "पुढील स्थानक, सिद्धिविनायक.",
+   "seconds": 3.01
+  },
+  "name_siddhivinayak": {
+   "text": "सिद्धिविनायक.",
+   "seconds": 1.36
+  },
+  "next_vidhan_bhavan": {
+   "text": "पुढील स्थानक, विधान भवन.",
+   "seconds": 2.85
+  },
+  "name_vidhan_bhavan": {
+   "text": "विधान भवन.",
+   "seconds": 1.18
+  },
+  "next_worli": {
+   "text": "पुढील स्थानक, वरळी.",
+   "seconds": 2.51
+  },
+  "name_worli": {
+   "text": "वरळी.",
+   "seconds": 0.82
+  },
+  "station_closed": {
+   "text": "कृपया लक्ष द्या. हे स्थानक बंद आहे. कृपया ट्रेनमधून उतरू नका.",
+   "seconds": 7.01
+  },
+  "will_not_stop": {
+   "text": "ही ट्रेन पुढील स्थानकावर थांबणार नाही.",
+   "seconds": 3.05
+  }
+ },
+ "hi": {
+  "arriving_north": {
+   "text": "कृपया ध्यान दें। आरे जे वी एल आर स्टेशन की ट्रेन, प्लेटफॉर्म नंबर टू पर, आ रही है।",
+   "seconds": 9.42
+  },
+  "arriving_south": {
+   "text": "कृपया ध्यान दें। कफ परेड स्टेशन की ट्रेन, प्लेटफॉर्म नंबर एक पर, आ रही है।",
+   "seconds": 8.75
+  },
+  "doors_closing": {
+   "text": "कृपया दरवाज़ों से दूर हटकर खड़े रहें।",
+   "seconds": 3.37
+  },
+  "emergency": {
+   "text": "कृपया ध्यान दें। आपातकालीन स्थिति के कारण ट्रेन सेवा रोक दी गई है। कृपया शांत रहें।",
+   "seconds": 9.94
+  },
+  "escalator_safety": {
+   "text": "स्वयंचलित सीढ़ियों का प्रयोग करते समय ध्यान रखें। पैरों को पीली लाइन के बीच रखें। बच्चों को पकड़ कर रखें।",
+   "seconds": 11.62
+  },
+  "last_station": {
+   "text": "यह अंतिम स्टेशन है। सभी यात्री कृपया यहाँ उतर जाएँ।",
+   "seconds": 5.74
+  },
+  "last_train": {
+   "text": "कृपया ध्यान दें। यह आखिरी ट्रेन है।",
+   "seconds": 4.17
+  },
+  "leaving_north": {
+   "text": "आरे जे वी एल आर स्टेशन को जाने वाली ट्रेन, प्लेटफॉर्म नंबर टू से जाएगी।",
+   "seconds": 6.54
+  },
+  "leaving_south": {
+   "text": "कफ परेड स्टेशन को जाने वाली ट्रेन, प्लेटफॉर्म नंबर एक से जाएगी।",
+   "seconds": 5.74
+  },
+  "nearest_exit": {
+   "text": "कृपया निकटतम निकास की ओर बढ़ें।",
+   "seconds": 2.96
+  },
+  "next_aarey_jvlr": {
+   "text": "अगला स्टेशन, आरे जे वी एल आर।",
+   "seconds": 4.69
+  },
+  "name_aarey_jvlr": {
+   "text": "आरे जे वी एल आर।",
+   "seconds": 2.84
+  },
+  "next_acharya_atre_chowk": {
+   "text": "अगला स्टेशन, आचार्य अत्रे चौक।",
+   "seconds": 3.8
+  },
+  "name_acharya_atre_chowk": {
+   "text": "आचार्य अत्रे चौक।",
+   "seconds": 2.02
+  },
+  "next_airport_t1": {
+   "text": "अगला स्टेशन, सी एस एम आई हवाई अड्डा टी वन।",
+   "seconds": 6.34
+  },
+  "name_airport_t1": {
+   "text": "सी एस एम आई हवाई अड्डा टी वन।",
+   "seconds": 4.29
+  },
+  "next_airport_t2": {
+   "text": "अगला स्टेशन, सी एस एम आई हवाई अड्डा टी टू।",
+   "seconds": 6.31
+  },
+  "name_airport_t2": {
+   "text": "सी एस एम आई हवाई अड्डा टी टू।",
+   "seconds": 4.29
+  },
+  "next_bandra_colony": {
+   "text": "अगला स्टेशन, बांद्रा कॉलनी।",
+   "seconds": 3.11
+  },
+  "name_bandra_colony": {
+   "text": "बांद्रा कॉलनी।",
+   "seconds": 1.43
+  },
+  "next_bkc": {
+   "text": "अगला स्टेशन, बांद्रा कुर्ला कॉम्प्लेक्स।",
+   "seconds": 4.06
+  },
+  "name_bkc": {
+   "text": "बांद्रा कुर्ला कॉम्प्लेक्स।",
+   "seconds": 2.14
+  },
+  "next_churchgate": {
+   "text": "अगला स्टेशन, चर्चगेट।",
+   "seconds": 2.86
+  },
+  "name_churchgate": {
+   "text": "चर्चगेट।",
+   "seconds": 0.93
+  },
+  "next_csmt": {
+   "text": "अगला स्टेशन, सी एस एम टी मेट्रो।",
+   "seconds": 3.96
+  },
+  "name_csmt": {
+   "text": "सी एस एम टी मेट्रो।",
+   "seconds": 2.6
+  },
+  "next_cuffe_parade": {
+   "text": "अगला स्टेशन, कफ परेड।",
+   "seconds": 2.92
+  },
+  "name_cuffe_parade": {
+   "text": "कफ परेड।",
+   "seconds": 0.99
+  },
+  "next_dadar": {
+   "text": "अगला स्टेशन, दादर।",
+   "seconds": 2.55
+  },
+  "name_dadar": {
+   "text": "दादर।",
+   "seconds": 0.72
+  },
+  "next_dharavi": {
+   "text": "अगला स्टेशन, धारावी।",
+   "seconds": 2.76
+  },
+  "name_dharavi": {
+   "text": "धारावी।",
+   "seconds": 1.0
+  },
+  "next_girgaon": {
+   "text": "अगला स्टेशन, गिरगांव।",
+   "seconds": 2.76
+  },
+  "name_girgaon": {
+   "text": "गिरगांव।",
+   "seconds": 0.98
+  },
+  "next_grant_road": {
+   "text": "अगला स्टेशन, ग्रांट रोड।",
+   "seconds": 2.92
+  },
+  "name_grant_road": {
+   "text": "ग्रांट रोड।",
+   "seconds": 1.16
+  },
+  "next_hutatma_chowk": {
+   "text": "अगला स्टेशन, हुतात्मा चौक।",
+   "seconds": 3.38
+  },
+  "name_hutatma_chowk": {
+   "text": "हुतात्मा चौक।",
+   "seconds": 1.55
+  },
+  "next_jagannath_shankar_sheth": {
+   "text": "अगला स्टेशन, जगन्नाथ शंकर शेठ मेट्रो।",
+   "seconds": 4.38
+  },
+  "name_jagannath_shankar_sheth": {
+   "text": "जगन्नाथ शंकर शेठ मेट्रो।",
+   "seconds": 2.51
+  },
+  "next_kalbadevi": {
+   "text": "अगला स्टेशन, कालबादेवी।",
+   "seconds": 3.04
+  },
+  "name_kalbadevi": {
+   "text": "कालबादेवी।",
+   "seconds": 1.11
+  },
+  "next_mahalaxmi": {
+   "text": "अगला स्टेशन, महालक्ष्मी।",
+   "seconds": 2.98
+  },
+  "name_mahalaxmi": {
+   "text": "महालक्ष्मी।",
+   "seconds": 1.2
+  },
+  "next_marol_naka": {
+   "text": "अगला स्टेशन, मरोल नाका।",
+   "seconds": 2.98
+  },
+  "name_marol_naka": {
+   "text": "मरोल नाका।",
+   "seconds": 1.11
+  },
+  "next_midc_andheri": {
+   "text": "अगला स्टेशन, एम आई डी सी अंधेरी।",
+   "seconds": 4.57
+  },
+  "name_midc_andheri": {
+   "text": "एम आई डी सी अंधेरी।",
+   "seconds": 2.72
+  },
+  "next_sahar_road": {
+   "text": "अगला स्टेशन, सहार रोड।",
+   "seconds": 3.01
+  },
+  "name_sahar_road": {
+   "text": "सहार रोड।",
+   "seconds": 1.23
+  },
+  "next_santacruz": {
+   "text": "अगला स्टेशन, सांताक्रुज़ मेट्रो।",
+   "seconds": 3.59
+  },
+  "name_santacruz": {
+   "text": "सांताक्रुज़ मेट्रो।",
+   "seconds": 1.71
+  },
+  "next_science_centre": {
+   "text": "अगला स्टेशन, साइंस सेंटर।",
+   "seconds": 3.01
+  },
+  "name_science_centre": {
+   "text": "साइंस सेंटर।",
+   "seconds": 1.23
+  },
+  "next_seepz": {
+   "text": "अगला स्टेशन, सीप्ज़।",
+   "seconds": 2.77
+  },
+  "name_seepz": {
+   "text": "सीप्ज़।",
+   "seconds": 0.91
+  },
+  "next_shitaladevi": {
+   "text": "अगला स्टेशन, शीतलादेवी मंदिर।",
+   "seconds": 3.64
+  },
+  "name_shitaladevi": {
+   "text": "शीतलादेवी मंदिर।",
+   "seconds": 1.8
+  },
+  "next_siddhivinayak": {
+   "text": "अगला स्टेशन, सिद्धिविनायक।",
+   "seconds": 3.14
+  },
+  "name_siddhivinayak": {
+   "text": "सिद्धिविनायक।",
+   "seconds": 1.54
+  },
+  "next_vidhan_bhavan": {
+   "text": "अगला स्टेशन, विधान भवन।",
+   "seconds": 3.15
+  },
+  "name_vidhan_bhavan": {
+   "text": "विधान भवन।",
+   "seconds": 1.35
+  },
+  "next_worli": {
+   "text": "अगला स्टेशन, वर्ली।",
+   "seconds": 2.66
+  },
+  "name_worli": {
+   "text": "वर्ली।",
+   "seconds": 0.78
+  },
+  "station_closed": {
+   "text": "कृपया ध्यान दें। यह स्टेशन बंद है। कृपया ट्रेन से न उतरें।",
+   "seconds": 7.51
+  },
+  "will_not_stop": {
+   "text": "यह ट्रेन अगले स्टेशन पर नहीं रुकेगी।",
+   "seconds": 3.23
+  }
+ },
+ "en": {
+  "arriving_north": {
+   "text": "Attention please. The train to Aarey J V L R station, is going to arrive, on platform number two.",
+   "seconds": 9.5
+  },
+  "arriving_south": {
+   "text": "Attention please. The train to Cuffe Parade station, is going to arrive, on platform number one.",
+   "seconds": 8.29
+  },
+  "doors_closing": {
+   "text": "Please stand clear of the doors.",
+   "seconds": 2.48
+  },
+  "emergency": {
+   "text": "Attention please. Due to an emergency, train services are suspended. Please remain calm.",
+   "seconds": 9.01
+  },
+  "escalator_safety": {
+   "text": "Pay attention while using escalators. Keep your feet within the yellow lines. Hold children by the hand.",
+   "seconds": 9.26
+  },
+  "last_station": {
+   "text": "This is the last station. All passengers are requested to leave the train.",
+   "seconds": 5.9
+  },
+  "last_train": {
+   "text": "Attention please. This is the last train.",
+   "seconds": 4.29
+  },
+  "leaving_north": {
+   "text": "Train to Aarey J V L R station, will leave from platform number two.",
+   "seconds": 5.64
+  },
+  "leaving_south": {
+   "text": "Train to Cuffe Parade station, will leave from platform number one.",
+   "seconds": 5.02
+  },
+  "nearest_exit": {
+   "text": "Please move to the nearest exit.",
+   "seconds": 2.34
+  },
+  "next_aarey_jvlr": {
+   "text": "Next station is Aarey J V L R.",
+   "seconds": 3.35
+  },
+  "name_aarey_jvlr": {
+   "text": "Aarey J V L R.",
+   "seconds": 2.01
+  },
+  "next_acharya_atre_chowk": {
+   "text": "Next station is Acharya Atre Chowk.",
+   "seconds": 3.43
+  },
+  "name_acharya_atre_chowk": {
+   "text": "Acharya Atre Chowk.",
+   "seconds": 1.99
+  },
+  "next_airport_t1": {
+   "text": "Next station is C S M I Airport T one.",
+   "seconds": 4.05
+  },
+  "name_airport_t1": {
+   "text": "C S M I Airport T one.",
+   "seconds": 2.66
+  },
+  "next_airport_t2": {
+   "text": "Next station is C S M I Airport T two.",
+   "seconds": 4.12
+  },
+  "name_airport_t2": {
+   "text": "C S M I Airport T two.",
+   "seconds": 2.77
+  },
+  "next_bandra_colony": {
+   "text": "Next station is Bandra Colony.",
+   "seconds": 2.58
+  },
+  "name_bandra_colony": {
+   "text": "Bandra Colony.",
+   "seconds": 1.29
+  },
+  "next_bkc": {
+   "text": "Next station is Bandra Kurla Complex.",
+   "seconds": 3.27
+  },
+  "name_bkc": {
+   "text": "Bandra Kurla Complex.",
+   "seconds": 2.02
+  },
+  "next_churchgate": {
+   "text": "Next station is Churchgate.",
+   "seconds": 2.43
+  },
+  "name_churchgate": {
+   "text": "Churchgate.",
+   "seconds": 1.11
+  },
+  "next_csmt": {
+   "text": "Next station is C S M T Metro.",
+   "seconds": 3.1
+  },
+  "name_csmt": {
+   "text": "C S M T Metro.",
+   "seconds": 1.8
+  },
+  "next_cuffe_parade": {
+   "text": "Next station is Cuffe Parade.",
+   "seconds": 2.31
+  },
+  "name_cuffe_parade": {
+   "text": "Cuffe Parade.",
+   "seconds": 0.95
+  },
+  "next_dadar": {
+   "text": "Next station is Dadar.",
+   "seconds": 2.11
+  },
+  "name_dadar": {
+   "text": "Dadar.",
+   "seconds": 0.87
+  },
+  "next_dharavi": {
+   "text": "Next station is Dharavi.",
+   "seconds": 2.3
+  },
+  "name_dharavi": {
+   "text": "Dharavi.",
+   "seconds": 1.0
+  },
+  "next_girgaon": {
+   "text": "Next station is Girgaon.",
+   "seconds": 2.08
+  },
+  "name_girgaon": {
+   "text": "Girgaon.",
+   "seconds": 0.97
+  },
+  "next_grant_road": {
+   "text": "Next station is Grant Road.",
+   "seconds": 2.29
+  },
+  "name_grant_road": {
+   "text": "Grant Road.",
+   "seconds": 1.08
+  },
+  "next_hutatma_chowk": {
+   "text": "Next station is Hutatma Chowk.",
+   "seconds": 2.65
+  },
+  "name_hutatma_chowk": {
+   "text": "Hutatma Chowk.",
+   "seconds": 1.37
+  },
+  "next_jagannath_shankar_sheth": {
+   "text": "Next station is Jagannath Shankar Sheth Metro.",
+   "seconds": 3.66
+  },
+  "name_jagannath_shankar_sheth": {
+   "text": "Jagannath Shankar Sheth Metro.",
+   "seconds": 2.48
+  },
+  "next_kalbadevi": {
+   "text": "Next station is Kalbadevi.",
+   "seconds": 2.41
+  },
+  "name_kalbadevi": {
+   "text": "Kalbadevi.",
+   "seconds": 1.12
+  },
+  "next_mahalaxmi": {
+   "text": "Next station is Mahalaxmi.",
+   "seconds": 2.36
+  },
+  "name_mahalaxmi": {
+   "text": "Mahalaxmi.",
+   "seconds": 1.22
+  },
+  "next_marol_naka": {
+   "text": "Next station is Marol Naka.",
+   "seconds": 2.48
+  },
+  "name_marol_naka": {
+   "text": "Marol Naka.",
+   "seconds": 1.19
+  },
+  "next_midc_andheri": {
+   "text": "Next station is M I D C Andheri.",
+   "seconds": 3.29
+  },
+  "name_midc_andheri": {
+   "text": "M I D C Andheri.",
+   "seconds": 1.96
+  },
+  "next_sahar_road": {
+   "text": "Next station is Sahar Road.",
+   "seconds": 2.47
+  },
+  "name_sahar_road": {
+   "text": "Sahar Road.",
+   "seconds": 1.1
+  },
+  "next_santacruz": {
+   "text": "Next station is Santacruz Metro.",
+   "seconds": 2.94
+  },
+  "name_santacruz": {
+   "text": "Santacruz Metro.",
+   "seconds": 1.6
+  },
+  "next_science_centre": {
+   "text": "Next station is Science Centre.",
+   "seconds": 2.5
+  },
+  "name_science_centre": {
+   "text": "Science Centre.",
+   "seconds": 1.32
+  },
+  "next_seepz": {
+   "text": "Next station is Seepz.",
+   "seconds": 2.13
+  },
+  "name_seepz": {
+   "text": "Seepz.",
+   "seconds": 0.99
+  },
+  "next_shitaladevi": {
+   "text": "Next station is Shitaladevi Mandir.",
+   "seconds": 3.02
+  },
+  "name_shitaladevi": {
+   "text": "Shitaladevi Mandir.",
+   "seconds": 1.77
+  },
+  "next_siddhivinayak": {
+   "text": "Next station is Siddhivinayak.",
+   "seconds": 2.63
+  },
+  "name_siddhivinayak": {
+   "text": "Siddhivinayak.",
+   "seconds": 1.35
+  },
+  "next_vidhan_bhavan": {
+   "text": "Next station is Vidhan Bhavan.",
+   "seconds": 2.68
+  },
+  "name_vidhan_bhavan": {
+   "text": "Vidhan Bhavan.",
+   "seconds": 1.38
+  },
+  "next_worli": {
+   "text": "Next station is Worli.",
+   "seconds": 2.08
+  },
+  "name_worli": {
+   "text": "Worli.",
+   "seconds": 0.84
+  },
+  "station_closed": {
+   "text": "Attention please. This station is closed. Please do not leave the train.",
+   "seconds": 7.15
+  },
+  "will_not_stop": {
+   "text": "This train will not stop at the next station.",
+   "seconds": 3.29
+  }
+ }
+}

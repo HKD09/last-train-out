@@ -1,0 +1,265 @@
+{
+ "model": "commuter_01.glb",
+ "about": "One man, many zombies. Pick a texture set, then tint, scale and pose at random within these ranges. Texture paths are relative to this file. All sets share the .glb's geometry, atlas, normal maps and skeleton.",
+ "lod": {
+  "meshes": {
+   "0": [
+    "zombie_skin",
+    "zombie_cloth",
+    "zombie_eyes"
+   ],
+   "1": [
+    "zombie_skin_lod1",
+    "zombie_cloth_lod1",
+    "zombie_eyes_lod1"
+   ],
+   "2": [
+    "zombie_skin_lod2",
+    "zombie_cloth_lod2",
+    "zombie_eyes_lod2"
+   ]
+  },
+  "switch_m": [
+   6,
+   14
+  ],
+  "triangles": {
+   "0": 27556,
+   "1": 7998,
+   "2": 2478
+  }
+ },
+ "morphTargets": [
+  "snarl",
+  "brows_down",
+  "eyes_wide",
+  "neck_cords",
+  "cheeks_hollow"
+ ],
+ "textureSets": {
+  "A": {
+   "label": "grubby white shirt, charcoal trousers, cropped hair, lanyard, fresh neck bite (the textures inside the .glb)",
+   "maps": {}
+  },
+  "B": {
+   "label": "pale blue shirt, navy trousers, greying, no lanyard, torn cheek, old neck bite",
+   "maps": {
+    "zombie_skin": {
+     "map": "commuter_01_variants/B_skin_basecolor.webp",
+     "orm": "commuter_01_variants/B_skin_orm.webp"
+    },
+    "zombie_cloth": {
+     "map": "commuter_01_variants/B_cloth_basecolor.webp",
+     "orm": "commuter_01_variants/B_cloth_orm.webp",
+     "sheen": "commuter_01_variants/B_cloth_sheen.webp"
+    }
+   }
+  },
+  "C": {
+   "label": "fine check shirt, brown trousers, thinning crown, forearm bite, left shoe lost, filthy",
+   "maps": {
+    "zombie_skin": {
+     "map": "commuter_01_variants/C_skin_basecolor.webp",
+     "orm": "commuter_01_variants/C_skin_orm.webp"
+    },
+    "zombie_cloth": {
+     "map": "commuter_01_variants/C_cloth_basecolor.webp",
+     "orm": "commuter_01_variants/C_cloth_orm.webp",
+     "sheen": "commuter_01_variants/C_cloth_sheen.webp"
+    }
+   }
+  },
+  "D": {
+   "label": "pinstripe shirt, black trousers, belly gash, heavy blood",
+   "maps": {
+    "zombie_skin": {
+     "map": "commuter_01_variants/D_skin_basecolor.webp",
+     "orm": "commuter_01_variants/D_skin_orm.webp"
+    },
+    "zombie_cloth": {
+     "map": "commuter_01_variants/D_cloth_basecolor.webp",
+     "orm": "commuter_01_variants/D_cloth_orm.webp",
+     "sheen": "commuter_01_variants/D_cloth_sheen.webp"
+    }
+   }
+  }
+ },
+ "howToApplyMaps": {
+  "map": "material.map (sRGB, flipY false; cloth keeps its alpha: alphaTest 0.45)",
+  "orm": "material.aoMap, material.roughnessMap and material.metalnessMap (linear, flipY false)",
+  "sheen": "material.sheenColorMap (sRGB, flipY false), cloth only"
+ },
+ "tints": {
+  "zombie_skin": {
+   "min": [
+    0.84,
+    0.86,
+    0.84
+   ],
+   "max": [
+    1.08,
+    1.04,
+    1.0
+   ],
+   "note": "multiply material.color: paler or darker, greener or more livid"
+  },
+  "zombie_cloth": {
+   "min": [
+    0.9,
+    0.9,
+    0.9
+   ],
+   "max": [
+    1.04,
+    1.04,
+    1.04
+   ],
+   "note": "a light overall grime shift only; garment colours come from the sets"
+  }
+ },
+ "height": {
+  "min": 0.94,
+  "max": 1.07,
+  "note": "root scale (the game's own per-type scale multiplies this)"
+ },
+ "builds": {
+  "thin": {
+   "spine": [
+    0.92,
+    1.0,
+    0.92
+   ],
+   "chest": [
+    0.95,
+    1.0,
+    0.95
+   ],
+   "upperarm_L": [
+    0.94,
+    1.0,
+    0.94
+   ],
+   "upperarm_R": [
+    0.94,
+    1.0,
+    0.94
+   ]
+  },
+  "average": {},
+  "heavy": {
+   "spine": [
+    1.1,
+    1.0,
+    1.16
+   ],
+   "chest": [
+    1.05,
+    1.0,
+    1.06
+   ],
+   "upperarm_L": [
+    1.07,
+    1.0,
+    1.07
+   ],
+   "upperarm_R": [
+    1.07,
+    1.0,
+    1.07
+   ],
+   "thigh_L": [
+    1.06,
+    1.0,
+    1.06
+   ],
+   "thigh_R": [
+    1.06,
+    1.0,
+    1.06
+   ]
+  },
+  "note": "bone.scale on top of the rest pose; children inherit, so the game's crawler and bloater scales still apply after these"
+ },
+ "recipes": [
+  {
+   "set": "A",
+   "skinTint": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "build": "average",
+   "height": 1.0
+  },
+  {
+   "set": "B",
+   "skinTint": [
+    0.92,
+    0.95,
+    0.9
+   ],
+   "build": "heavy",
+   "height": 0.97
+  },
+  {
+   "set": "C",
+   "skinTint": [
+    1.06,
+    1.02,
+    0.97
+   ],
+   "build": "thin",
+   "height": 1.05
+  },
+  {
+   "set": "D",
+   "skinTint": [
+    0.88,
+    0.9,
+    0.86
+   ],
+   "build": "average",
+   "height": 1.02
+  },
+  {
+   "set": "A",
+   "skinTint": [
+    0.86,
+    0.88,
+    0.84
+   ],
+   "build": "heavy",
+   "height": 0.95
+  },
+  {
+   "set": "B",
+   "skinTint": [
+    1.05,
+    1.03,
+    1.0
+   ],
+   "build": "thin",
+   "height": 1.06
+  },
+  {
+   "set": "C",
+   "skinTint": [
+    0.9,
+    0.93,
+    0.88
+   ],
+   "build": "average",
+   "height": 0.98
+  },
+  {
+   "set": "D",
+   "skinTint": [
+    1.02,
+    1.0,
+    0.95
+   ],
+   "build": "heavy",
+   "height": 1.01
+  }
+ ]
+}

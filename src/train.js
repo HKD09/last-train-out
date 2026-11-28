@@ -272,9 +272,11 @@ export class Train {
     const lz = z - this.z; for (const car of this.cars) if (Math.abs(lz - car.cz) < 7.4) return car.index; return -1;
   }
   doorPoints() { const out = []; for (const car of this.cars) for (const dz of DOOR_Z) out.push({ z: this.z + car.cz + dz, car: car.index }); return out; }
+  // where each door stands when the train is docked (train-local z) and its clear width: stations place their platform doors here
+  doorStops() { return this.doorPoints().map((d) => ({ z: d.z - this.z, w: 2 * DW, car: d.car })); }
   update(dt, t, playerPos, lights, flick = 1) {
     const prev = this.door;
-    this.door = clamp(this.door + Math.sign(this.doorTarget - this.door) * dt / 1.5, 0, 1);
+    this.door = clamp(this.door + Math.sign(this.doorTarget - this.door) * dt / (this.doorTarget < this.door ? this.closeSecs || 1.5 : 1.5), 0, 1); // closeSecs: slower closing (the Aqua Line doors close over their warning beeps)
     if (this.door !== prev || !this._init) {
       this._init = true; const e = this.door * this.door * (3 - 2 * this.door);
       for (const l of this.leaves) l.g.position.z = l.base + l.side * e * (DW - 0.03);

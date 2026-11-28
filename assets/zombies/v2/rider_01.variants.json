@@ -1,0 +1,229 @@
+{
+ "model": "rider_01.glb",
+ "character": "delivery rider, navy padded jacket, jeans, insulated box bag; scalp torn open, blood down the right of the face",
+ "types": [
+  "brute",
+  "runner"
+ ],
+ "about": "One texture set (in the .glb); a crowd from it by skin tint, build (bone scales) and height (root scale). The 21 game bones are commuter_01's (names, parents, rest offsets); the body was scaled to fit them, so height.default is this character's own height as a root scale.",
+ "lod": {
+  "meshes": {
+   "0": [
+    "zombie_skin",
+    "zombie_cloth",
+    "zombie_eyes"
+   ],
+   "1": [
+    "zombie_skin_lod1",
+    "zombie_cloth_lod1",
+    "zombie_eyes_lod1"
+   ],
+   "2": [
+    "zombie_skin_lod2",
+    "zombie_cloth_lod2",
+    "zombie_eyes_lod2"
+   ]
+  },
+  "switch_m": [
+   6,
+   14
+  ],
+  "triangles": {
+   "0": 27417,
+   "1": 7999,
+   "2": 2480
+  }
+ },
+ "morphTargets": [
+  "snarl",
+  "brows_down",
+  "eyes_wide",
+  "neck_cords",
+  "cheeks_hollow"
+ ],
+ "textureSets": {
+  "A": {
+   "label": "delivery rider, navy padded jacket, jeans, insulated box bag; scalp torn open, blood down the right of the face",
+   "maps": {}
+  }
+ },
+ "howToApplyMaps": {
+  "map": "material.map (sRGB, flipY false; cloth keeps its alpha: alphaTest 0.45)",
+  "orm": "material.aoMap, material.roughnessMap and material.metalnessMap (linear, flipY false)",
+  "sheen": "material.sheenColorMap (sRGB, flipY false), cloth only"
+ },
+ "tints": {
+  "zombie_skin": {
+   "min": [
+    0.85,
+    0.87,
+    0.84
+   ],
+   "max": [
+    1.05,
+    1.02,
+    0.99
+   ],
+   "note": "multiply material.color: paler or darker, greener or more livid"
+  },
+  "zombie_cloth": {
+   "min": [
+    0.9,
+    0.9,
+    0.9
+   ],
+   "max": [
+    1.04,
+    1.04,
+    1.04
+   ],
+   "note": "a light overall grime shift only"
+  }
+ },
+ "height": {
+  "default": 1.069,
+  "min": 1.047,
+  "max": 1.112,
+  "note": "root scale (the game's own per-type scale multiplies this)"
+ },
+ "builds": {
+  "thin": {
+   "spine": [
+    0.93,
+    1.0,
+    0.93
+   ],
+   "chest": [
+    0.96,
+    1.0,
+    0.96
+   ],
+   "upperarm_L": [
+    0.95,
+    1.0,
+    0.95
+   ],
+   "upperarm_R": [
+    0.95,
+    1.0,
+    0.95
+   ]
+  },
+  "average": {},
+  "heavy": {
+   "spine": [
+    1.08,
+    1.0,
+    1.12
+   ],
+   "chest": [
+    1.04,
+    1.0,
+    1.05
+   ],
+   "upperarm_L": [
+    1.06,
+    1.0,
+    1.06
+   ],
+   "upperarm_R": [
+    1.06,
+    1.0,
+    1.06
+   ],
+   "thigh_L": [
+    1.05,
+    1.0,
+    1.05
+   ],
+   "thigh_R": [
+    1.05,
+    1.0,
+    1.05
+   ]
+  },
+  "note": "bone.scale on top of the rest pose; children inherit, so the game's crawler and bloater scales still apply after these"
+ },
+ "recipes": [
+  {
+   "set": "A",
+   "skinTint": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "build": "average",
+   "height": 1.069
+  },
+  {
+   "set": "A",
+   "skinTint": [
+    0.897,
+    0.914,
+    0.913
+   ],
+   "build": "average",
+   "height": 1.082
+  },
+  {
+   "set": "A",
+   "skinTint": [
+    0.928,
+    0.911,
+    0.889
+   ],
+   "build": "heavy",
+   "height": 1.064
+  },
+  {
+   "set": "A",
+   "skinTint": [
+    0.92,
+    0.943,
+    0.908
+   ],
+   "build": "thin",
+   "height": 1.055
+  },
+  {
+   "set": "A",
+   "skinTint": [
+    1.025,
+    0.982,
+    0.968
+   ],
+   "build": "average",
+   "height": 1.083
+  },
+  {
+   "set": "A",
+   "skinTint": [
+    0.965,
+    0.957,
+    0.924
+   ],
+   "build": "heavy",
+   "height": 1.053
+  },
+  {
+   "set": "A",
+   "skinTint": [
+    0.903,
+    0.879,
+    0.861
+   ],
+   "build": "thin",
+   "height": 1.1
+  },
+  {
+   "set": "A",
+   "skinTint": [
+    0.959,
+    0.935,
+    0.925
+   ],
+   "build": "average",
+   "height": 1.062
+  }
+ ]
+}

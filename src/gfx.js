@@ -5,6 +5,9 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { Post, carrySkeletons } from './aqua/post.js';
+import { FloorMirror } from './aqua/mirror.js';
+import { U as AQUA_U } from './aqua/shading.js';
 
 // Skip the lighting maths for lights that cannot reach a pixel (out of range, or switched off).
 // With a fixed pool of lights this roughly halves the per-pixel cost.
@@ -13,6 +16,13 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
   THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.split(call).join('if ( directLight.visible ) { ' + call + ' }');
 }
 
+// What each quality tier means for the Aqua Line stations' pipeline (mirror floor, ambient occlusion, MSAA)
+export const AQUA_Q = {
+  low: { msaa: 0, ao: false, aoScale: 0.5, mScale: 0.35, mSamples: 0, bloom: false },
+  medium: { msaa: 2, ao: false, aoScale: 0.5, mScale: 0.5, mSamples: 2, bloom: true },
+  high: { msaa: 4, ao: true, aoScale: 0.5, mScale: 0.42, mSamples: 4, bloom: true },
+  ultra: { msaa: 4, ao: true, aoScale: 0.75, mScale: 0.75, mSamples: 4, bloom: true },
+};
 export const QUALITY = {
   low: { label: 'Low', ratio: 0.8, shadow: 1024, bloom: false, msaa: 0, env: 128, shadowEvery: 2 },
   medium: { label: 'Medium', ratio: 1.0, shadow: 2048, bloom: true, msaa: 2, env: 256, shadowEvery: 2 },
@@ -80,14 +90,31 @@ export class Gfx {
     this.setQuality(quality);
     window.addEventListener('resize', () => this.resize());
   }
+  // switch to the Aqua Line pipeline: planar floor mirror, MSAA scene pass, GTAO, bloom, then the game's own final pass
+  enableAqua() {
+    this.aqua = true; for (const k of this.lights.key) k.userData.aquaShadow = 1024; this.camera.layers.enable(1); this.camera.layers.enable(2); this.camera.layers.enable(3); // 1 no-mirror, 2 zombies, 3 view model
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    if (this.composer) { this.composer.renderTarget1.dispose(); this.composer.renderTarget2.dispose(); this.composer = null; } if (this.bloom) { this.bloom.dispose(); this.bloom = null; }
+    this.setQuality(this.qualityName);
+  }
   setQuality(name) {
     let q = QUALITY[name] || QUALITY.high; this.qualityName = QUALITY[name] ? name : 'high';
     const ov = new URLSearchParams(location.search); // experiment overrides: ?ratio=1.3&msaa=2&bloom=0
     q = { ...q, ...(ov.has('ratio') ? { ratio: +ov.get('ratio') } : {}), ...(ov.has('msaa') ? { msaa: +ov.get('msaa') } : {}), ...(ov.has('bloom') ? { bloom: ov.get('bloom') !== '0' } : {}), ...(ov.has('shadow') ? { shadow: +ov.get('shadow') } : {}) };
     this.q = q; this.scale = 1;
     const r = this.renderer;
-    this.ratio = Math.min(window.devicePixelRatio || 1, q.ratio) * this.scale; r.setPixelRatio(this.ratio);
-    for (const k of this.lights.key) { const ms = Math.max(512, q.shadow / 2); k.shadow.mapSize.set(ms, ms); if (k.shadow.map) { k.shadow.map.dispose(); k.shadow.map = null; } }
+    this.ratio = this.effRatio(); r.setPixelRatio(this.ratio);
+    for (const k of this.lights.key) { const ms = k.userData.aquaShadow || Math.max(512, q.shadow / 2); k.shadow.mapSize.set(ms, ms); if (k.shadow.map) { k.shadow.map.dispose(); k.shadow.map = null; } }
+    if (this.aqua) { // the Aqua pipeline for this tier (query overrides as for the old one: ?msaa= ?bloom=0, plus ?ao=0 ?mscale=)
+      const a = { ...AQUA_Q[this.qualityName] }, ov = new URLSearchParams(location.search);
+      if (ov.has('msaa')) a.msaa = +ov.get('msaa'); if (ov.has('bloom')) a.bloom = ov.get('bloom') !== '0'; if (ov.has('ao')) a.ao = ov.get('ao') !== '0'; if (ov.has('mscale')) a.mScale = +ov.get('mscale');
+      this.aq = a;
+      if (this.post) this.post.dispose(); if (this.mirror) this.mirror.dispose();
+      this.post = new Post(r, this.scene, this.camera, { msaa: a.msaa, ao: a.ao, aoScale: a.aoScale, bloom: a.bloom, toTarget: true });
+      this.mirror = new FloorMirror(r, this.scene, { U: AQUA_U }, { scale: a.mScale, samples: a.mSamples });
+      this.final.renderToScreen = true;
+      this.resize(); return;
+    }
     if (this.composer) { this.composer.renderTarget1.dispose(); this.composer.renderTarget2.dispose(); } if (this.bloom) this.bloom.dispose();
     const w = window.innerWidth, h = window.innerHeight;
     const rt = new THREE.WebGLRenderTarget(w * this.ratio, h * this.ratio, { type: THREE.HalfFloatType, samples: q.msaa });
@@ -99,11 +126,20 @@ export class Gfx {
     this.resize();
   }
   // lower (or restore) the render resolution without changing the quality preset
-  setScale(k) { this.scale = k; this.ratio = Math.min(window.devicePixelRatio || 1, this.q.ratio) * k; this.resize(); }
+  setScale(k) { this.scale = k; this.ratio = this.effRatio(); this.resize(); }
+  // drawing-buffer pixels per CSS pixel. Aqua Line: no more than about 1.6 million pixels (?pxcap=megapixels, 0 = off), but
+  // never fewer than one per CSS pixel: a 1600x1000 window on a 2x screen draws 1600x1000 (not 2080x1300, which ran 6-18%
+  // late frames with 22 zombies on a MacBook Air; 0-5% capped), while a 1080p screen at 1x keeps its own resolution
+  effRatio() {
+    const dpr = window.devicePixelRatio || 1, ov = new URLSearchParams(location.search), cap = this.aqua ? (ov.has('pxcap') ? +ov.get('pxcap') * 1e6 : 1.6e6) : 0;
+    const fit = cap > 0 ? Math.max(1, Math.sqrt(cap / Math.max(1, window.innerWidth * window.innerHeight))) : Infinity;
+    return Math.min(dpr, this.q.ratio, fit) * this.scale;
+  }
   resize() {
-    const w = window.innerWidth, h = window.innerHeight;
+    const w = window.innerWidth, h = window.innerHeight; this.ratio = this.effRatio();
     this.renderer.setPixelRatio(this.ratio); this.renderer.setSize(w, h, false);
-    this.composer.setPixelRatio(this.ratio); this.composer.setSize(w, h);
+    if (this.aqua) { if (this.post) this.post.setSize(w, h); if (this.mirror) { const b = this.renderer.getDrawingBufferSize(new THREE.Vector2()); this.mirror.setSize(b.x, b.y); } }
+    else { this.composer.setPixelRatio(this.ratio); this.composer.setSize(w, h); }
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
   }
   // Render the surroundings into a small cube map and use it for reflections and soft fill.
@@ -128,6 +164,11 @@ export class Gfx {
     K[a].shadow.autoUpdate = false; K[a].shadow.needsUpdate = K[a].intensity > 0 && this.frameNo % every === 0;
     K[b].shadow.autoUpdate = false; K[b].shadow.needsUpdate = K[b].intensity > 0 && K[b].shadow.intensity > 0.02 && this.frameNo % (every * 2) === 1;
     this.final.uniforms.uTime.value = time;
+    if (this.aqua) {
+      if (this.mirrorOn) { if (this.onMirror) this.onMirror(true); this.mirror.render(this.camera); if (this.onMirror) this.onMirror(false); carrySkeletons(this.renderer, this.scene); } else AQUA_U.aquaMirrorOn.value = 0; // onMirror: the zombies draw lighter in the reflection; their bones, worked out for the mirror, serve the frame too
+      this.post.render(); this.final.render(this.renderer, null, this.post.outRT);
+      return;
+    }
     this.composer.render();
   }
 }

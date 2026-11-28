@@ -14,6 +14,7 @@ const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const KIND = {
   thing: { hp: 4 }, vending: { hp: 7 }, ticket: { hp: 5 }, bench: { hp: 5 }, benchSteel: { hp: 6 }, benchBlock: { hp: 1e9 }, bin: { hp: 2 }, luggage: { hp: 2 }, cone: { hp: 1e9 },
   barricade: { hp: 3 }, sign: { hp: 3 }, board: { hp: 3 }, clock: { hp: 2 },
+  pot: { hp: 1.5 }, cabinet: { hp: 1e9 }, // (Aqua Line: a terracotta plant pot; a wall cabinet that dents but stays put)
 };
 export class Prop {
   constructor(S, group, { half, collider = true, fixed = false, hang = false, mass = 1, onBreak = null, kind = 'thing', smash = null, color = 0x6a6a6a }) {
@@ -46,11 +47,45 @@ export class Prop {
     this.state = 1; this.rest = 0; this.bumped = false;
   }
   knock(dir, power) { this.char(); this.topple(dir, power); }
+  // rocked by a hit (Aqua Line): a tilt about the foot, towards where the round was going, sprung back with a wobble
+  rock(dir, amount) {
+    if (this.fixed || this.hang || this.state === 1) return;
+    const R = this.wob || (this.wob = { ax: new THREE.Vector3(), a: 0, v: 0, q0: this.group.quaternion.clone(), p0: this.group.position.clone() });
+    if (R.a === 0 && R.v === 0) { R.q0.copy(this.group.quaternion); R.p0.copy(this.group.position); }
+    R.ax.set(dir.z, 0, -dir.x); if (R.ax.lengthSq() < 1e-6) R.ax.set(1, 0, 0); R.ax.normalize(); R.v += amount / this.mass;
+  }
+  // knocked past its balance: it goes over on that edge, hits the floor, settles and is in the way where it lies
+  fallOver(dir, v = 1.5, max = Math.PI / 2 - 0.06, dy = 0) { if (dy && this.wob) { this.group.position.copy(this.wob.p0); this.group.quaternion.copy(this.wob.q0); this.wob = null; } this.group.position.y += dy; this.rock(dir, 0); const R = this.wob; if (!R) return; R.fall = true; R.v = Math.max(R.v, v); R.a = Math.max(R.a, 0.05); R.max = max; if (this.col) { this.col.x0 = this.col.x1 = 1e6; this.col = null; } }
+  wobble(dt) {
+    const R = this.wob;
+    if (R.fall) { // gravity tips it further the further it leans
+      R.v += 16 * Math.sin(R.a + 0.08) * dt; R.a += R.v * dt;
+      if (R.a >= R.max) { R.a = R.max; if (R.v > 1.2) { R.v *= -0.22; if (!this.bumped && this.S.emit) { this.bumped = true; this.S.emit('prop_topple', this.group.position, { vol: 0.8 }); } } else { R.v = 0; R.done = true; } }
+    } else {
+      R.v += (-R.a * 90 - R.v * 7) * dt; R.a += R.v * dt; if (R.a < 0) { R.a = 0; R.v = Math.abs(R.v) * 0.35; } // (it rocks on its edge and comes down on its base)
+      if (R.a > 0.42) { R.fall = true; R.max = Math.PI / 2 - 0.06; } // over it goes
+    }
+    const g = this.group, base = _bp.copy(R.p0), dx = -R.ax.z, dz = R.ax.x, ext = Math.abs(dx) * this.half.x + Math.abs(dz) * this.half.z; base.y -= this.half.y; base.x += dx * ext; base.z += dz * ext; // (it tips on the edge it leans to)
+    _q.setFromAxisAngle(R.ax, R.a); g.quaternion.copy(_q).multiply(R.q0); g.position.copy(R.p0).sub(base).applyQuaternion(_q).add(base);
+    if (!R.fall && R.a === 0 && Math.abs(R.v) < 0.02) { g.quaternion.copy(R.q0); g.position.copy(R.p0); R.v = 0; }
+    if (R.done) { // lying still: solid to walk into as it now lies
+      this.wob = null; this.state = 2; g.updateMatrixWorld(true);
+      if (this.blocks) { const b = _bb.setFromObject(g), gz = this.S.group.position.z; this.col = { x0: b.min.x, x1: b.max.x, z0: b.min.z - gz, z1: b.max.z - gz }; this.S.colliders.push(this.col); }
+    }
+  }
   // a bullet hits it. point/normal/dir are in world space.
   shot(game, point, normal, dir, w) {
     this.hp -= w.pellets > 1 ? 0.5 : w.dmg > 30 ? 1.5 : 1;
+    if (this.S.aqua && this.hang && !this.dead && this.hp <= KIND[this.kind].hp * 0.5 && this.hp > 0) { // a screen or a lit sign dies before it falls
+      this.kill(); game.fx.sparks(point, 16, 3); game.fx.emitter('spark', point, 3 + Math.random() * 3); game.audio.play('spark', { pos: point, vol: 0.8 }); game.audio.play('zap', { pos: point, vol: 0.6 }); if (this.kind === 'board') game.audio.play('glass_break', { pos: point, vol: 0.5, rate: 1.4 });
+    }
     if (this.hp <= 0 && !this.broken) { this.breakNow(game, point, normal, dir); return; }
     const A = game.audio;
+    if (this.S.aqua) { // Aqua Line: what each thing does when a round goes in
+      if (this.kind === 'cabinet' || this.kind === 'benchSteel') { A.play('metal_dent', { pos: point, vol: 0.7, gap: 0.04 }); return; }
+      if (this.kind === 'thing' || this.kind === 'pot') { this.rock(dir, (w.pellets > 1 ? 0.5 : 1) * (this.kind === 'pot' ? 0.9 : 1.4)); if (this.kind === 'thing') A.play('metal_dent', { pos: point, vol: 0.6, gap: 0.04 }); return; }
+      if (this.kind === 'luggage') { if (this.state !== 1) this.topple(_ax.set(dir.x, 0.35, dir.z), 0.5 + Math.random() * 0.6); return; } // a bag or a shoe jumps
+    }
     if (this.kind === 'cone' || this.kind === 'luggage' || (this.broken && this.mass < 1)) { if (this.state !== 1) this.topple(_ax.set(dir.x, 0.25, dir.z), 1.3 + Math.random()); }
     else if (this.kind === 'bin' || this.kind === 'benchSteel') A.play('metal_dent', { pos: point, vol: 0.7, gap: 0.04 });
     else if ((this.kind === 'vending' || this.kind === 'ticket') && !this.dead && this.hp < KIND[this.kind].hp * 0.5 && Math.random() < 0.5) { game.fx.sparks(point, 6, 2); A.play('spark', { pos: point, vol: 0.5 }); }
@@ -67,13 +102,22 @@ export class Prop {
       case 'ticket': this.kill(); fx.glassBurst(point, normal, 0.5, 0.4); fx.sparks(point, 14, 3); fx.emitter('spark', point, 5); A.play('glass_break', { pos: point, vol: 0.7 }); A.play('spark', { pos: point, vol: 0.8 }); break;
       case 'bench': if (this.smash) this.smash(); fx.planks(lp, up, this.color, 6, 0.9); fx.dust(point, 3, 0.8, 0.5); A.play('wood_break', { pos: point, vol: 0.9 }); break;
       case 'benchSteel': this.topple(_ax.set(dir.x, 0.2, dir.z), 3.2); A.play('metal_dent', { pos: point, vol: 0.9 }); break;
+      case 'pot': { // the terracotta bursts, the soil spills, the plant goes over
+        const gp = this.group.position, base = V3(gp.x, 0.22, gp.z);
+        this.group.traverse((o) => { if (o.isMesh && o.userData.finish !== 'soft') { o.visible = false; o.userData.dead = true; } if (o.isMesh && o.userData.finish === 'soft' && o.geometry.type === 'CylinderGeometry') { o.visible = false; o.userData.dead = true; } });
+        fx.rubble(base, up, _terra, 18, 2.6, 0.9); fx.rubble(base, up, _soil, 12, 1.4, 0.6); fx.dust(point, 5, 0.8, 0.32);
+        A.play('tile_break', { pos: point, vol: 0.9 }); A.play('debris', { pos: point, vol: 0.4, delay: 0.05 });
+        this.blocks = false; if (this.col) { this.col.x0 = this.col.x1 = 1e6; this.col = null; }
+        this.half.y = 0.04; this.fallOver(dir, 2.2, 1.32, -0.36); break; // (down onto the floor where the pot was, and over on its leaves)
+      }
+      case 'cabinet': this.char(); break;
       case 'barricade': if (this.smash) this.smash(); fx.planks(lp, up, this.color, 5, 0.9); A.play('wood_break', { pos: point, vol: 0.9 }); this.topple(_ax.set(dir.x, 0.3, dir.z), 2.2); break;
       case 'bin': this.topple(_ax.set(dir.x, 0.1, dir.z), 2.4); fx.scraps(lp, up, _white, 9, 0.2); A.play('metal_dent', { pos: point, vol: 0.9 }); break;
       case 'luggage': this.topple(_ax.set(dir.x, 0.5, dir.z), 2.6); fx.scraps(lp, up, this.color, 7, 0.16); fx.dust(point, 2, 0.6, 0.45); break;
       case 'sign': case 'board': case 'clock':
         this.kill(); fx.sparks(point, 12, 3); if (this.kind === 'clock') { fx.glassBurst(point, normal, 0.5, 0.5); A.play('glass_break', { pos: point, vol: 0.6 }); } else A.play('spark', { pos: point, vol: 0.8 });
         this.fixed = false; this.topple(_ax.set(dir.x * 0.3, 0, dir.z * 0.3), 0.8); break;
-      default: this.topple(_ax.set(dir.x, 0.3, dir.z), 2);
+      default: if (this.S.aqua && this.kind === 'thing') { this.fallOver(dir, 1.2); A.play('metal_dent', { pos: point, vol: 0.9 }); break; } this.topple(_ax.set(dir.x, 0.3, dir.z), 2); // (Aqua Line: the map stand goes over on its edge)
     }
   }
   update(dt) {
@@ -82,18 +126,19 @@ export class Prop {
     this.vel.y -= 12 * dt; p.addScaledVector(this.vel, dt);
     const a = this.ang, w = a.length();
     if (w > 0.01) { _q.setFromAxisAngle(_ax.copy(a).divideScalar(w), w * dt); g.quaternion.premultiply(_q); }
-    const ground = p.x < 0.0 ? PIT_Y : 0;
+    const ground = p.x < 0.0 ? PIT_Y : 0, xMin = S.propX0 ?? (S.two ? -7.0 : PIT_X0 + 0.4), hl = S.HL ?? HL;
     if (p.y - r < ground) {
       p.y = ground + r; if (this.vel.y < -1.5 && !this.bumped) { this.bumped = true; if (S.emit) S.emit(this.kind === 'sign' || this.kind === 'board' || this.kind === 'clock' ? 'clang' : 'prop_topple', p, { vol: 0.8 }); }
       this.vel.y *= -0.28; this.vel.x *= 0.72; this.vel.z *= 0.72; a.multiplyScalar(0.6);
       if (this.vel.lengthSq() < 0.5) this.rest += dt * 4;
     }
-    if (p.x > S.PW - 0.4) { p.x = S.PW - 0.4; this.vel.x *= -0.4; } if (p.x < (S.two ? -7.0 : PIT_X0 + 0.4)) { p.x = (S.two ? -7.0 : PIT_X0 + 0.4); this.vel.x *= -0.4; }
-    if (p.z > HL - 0.5) { p.z = HL - 0.5; this.vel.z *= -0.4; } if (p.z < -HL + 0.5) { p.z = -HL + 0.5; this.vel.z *= -0.4; }
+    if (p.x > S.PW - 0.4) { p.x = S.PW - 0.4; this.vel.x *= -0.4; } if (p.x < xMin) { p.x = xMin; this.vel.x *= -0.4; }
+    if (p.z > hl - 0.5) { p.z = hl - 0.5; this.vel.z *= -0.4; } if (p.z < -hl + 0.5) { p.z = -hl + 0.5; this.vel.z *= -0.4; }
     if (this.rest > 1) { // settle flat on the nearest face
       const axes = () => [_ax.set(1, 0, 0).applyQuaternion(g.quaternion).clone(), _ax.set(0, 1, 0).applyQuaternion(g.quaternion).clone(), _ax.set(0, 0, 1).applyQuaternion(g.quaternion).clone()];
       let best = 0, bd = -1; let ax = axes();
-      ax.forEach((v, i) => { if (Math.abs(v.y) > bd) { bd = Math.abs(v.y); best = i; } });
+      const hh = [this.half.x, this.half.y, this.half.z], tall = S.aqua ? 0.35 : 0; // (Aqua Line: a long thing only stands on its end if it lands nearly upright)
+      ax.forEach((v, i) => { const sc = Math.abs(v.y) - (hh[i] > 0.5 ? tall : 0); if (sc > bd) { bd = sc; best = i; } });
       const up = ax[best]; _q.setFromUnitVectors(up, _ax.set(0, Math.sign(up.y) || 1, 0)); g.quaternion.premultiply(_q);
       const h = [this.half.x, this.half.y, this.half.z]; p.y = ground + h[best]; this.state = 2;
       if (this.blocks && ground === 0 && p.x > 0.5) { // lying on the platform: it is in the way again
@@ -103,8 +148,8 @@ export class Prop {
     }
   }
 }
-const _white = new THREE.Color(0xd8d6ce);
-const _q = new THREE.Quaternion(), _ax = new THREE.Vector3();
+const _white = new THREE.Color(0xd8d6ce), _terra = new THREE.Color(0xa65a3a), _soil = new THREE.Color(0x2a221c);
+const _q = new THREE.Quaternion(), _ax = new THREE.Vector3(), _bp = new THREE.Vector3(), _bb = new THREE.Box3();
 
 function ctx(S) {
   const { M, lib, group, cfg, rng, PW } = S, C = M;
@@ -426,7 +471,7 @@ function services(S, K) {
 }
 
 // ---------------------------------------------------------------- dirt and decals
-function makeDecalMats(S, K) {
+export function makeDecalMats(S, K) {
   const { lib } = K; const P = true;
   const mk = (tex, o = {}) => { const m = new THREE.MeshStandardMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, roughness: 0.9, ...o }); m.userData.ts = [1, 1]; return m; };
   return lib.get('decalmats', () => {

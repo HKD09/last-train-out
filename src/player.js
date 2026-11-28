@@ -43,9 +43,9 @@ export class Player {
     this.bobT = 0; this.stride = 0; this.recoilP = 0; this.recoilY = 0; this.trauma = 0; this.lastHurt = -99; this.deathT = 0;
     this.sens = 1; this.speedNow = 0; this.kick = 0; this.sway = new THREE.Vector2(); this.lean = 0;
     this.rig = { x: 0, y: 0, pitch: 0, roll: 0 }; // pushed about by the moving train
-    this.vy = 0; this.air = false; this.crouchK = 0; this.landK = 0; this.jumps = 0;
+    this.vy = 0; this.air = false; this.crouchK = 0; this.landK = 0; this.jumps = 0; this.seat = null; this.sits = 0;
   }
-  reset(x, z, yaw) { this.pos.set(x, 0, z); this.vel.set(0, 0, 0); this.yaw = yaw; this.pitch = 0; this.health = this.maxHealth; this.alive = true; this.deathT = 0; this.trauma = 0; this.recoilP = this.recoilY = 0; this.vy = 0; this.air = false; this.crouchK = 0; this.landK = 0; }
+  reset(x, z, yaw) { this.stand(); this.pos.set(x, 0, z); this.vel.set(0, 0, 0); this.yaw = yaw; this.pitch = 0; this.health = this.maxHealth; this.alive = true; this.deathT = 0; this.trauma = 0; this.recoilP = this.recoilY = 0; this.vy = 0; this.air = false; this.crouchK = 0; this.landK = 0; }
   hurt(n, fromX, fromZ) {
     if (!this.alive || this.god) return;
     if (this.game.time - this.lastHurt < 0.4 && n < 60) return; // brief grace after each hit so a crowd cannot empty the bar in one second
@@ -57,8 +57,27 @@ export class Player {
   addRecoil(p, y) { this.recoilP += p; this.recoilY += y; }
   forward(out) { return out.set(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch)); }
 
+  // sitting on one of the train's seats (G): the eye goes to the seat's, facing the aisle; G again or any move stands up
+  sit(s) { this.seat = s; s.taken = true; this.yaw = s.yaw; this.pitch = 0; this.vel.set(0, 0, 0); this.crouchK = 0; this.air = false; this.vy = 0; this.sits++; }
+  stand() {
+    const s = this.seat; if (!s) return; s.taken = false; this.seat = null;
+    const tz = this.game.train ? this.game.train.z : 0; this.pos.set(s.pos.x + s.facing.x * 0.5, 0, s.pos.z + tz + s.facing.z * 0.5); // a step out into the aisle
+  }
   update(dt, input) {
     const g = this.game;
+    if (this.seat && (!this.alive || !g.train || g.train.carAt(this.seat.pos.x, this.seat.pos.z + g.train.z) < 0)) this.stand();
+    if (this.alive && this.seat) {
+      const s = 0.0021 * this.sens; this.yaw -= input.dx * s; this.pitch = clamp(this.pitch - input.dy * s, -1.45, 1.45);
+      const move = input.down('KeyW') || input.down('KeyS') || input.down('KeyA') || input.down('KeyD') || input.hit('Space');
+      if (input.hit('KeyG') || move) this.stand();
+    } else if (this.alive && input.hit('KeyG') && g.aboard && g.train && g.train.seatNear) { const s = g.train.seatNear(this.pos.x, this.pos.z, 1.3); if (s) this.sit(s); }
+    if (this.seat) { // steady: no bob, no sway from the train, the eye at the seat's
+      const s = this.seat, tz = g.train.z; this.pos.set(s.pos.x, 0, s.pos.z + tz); this.speedNow = 0; this.vel.set(0, 0, 0);
+      this.recoilP = damp(this.recoilP, 0, 9, dt); this.recoilY = damp(this.recoilY, 0, 9, dt); this.trauma = Math.max(0, this.trauma - dt * 1.3);
+      const c = this.camera; c.position.set(s.eye.x, s.eye.y, s.eye.z + tz); c.rotation.order = 'YXZ'; c.rotation.set(this.pitch + this.recoilP, this.yaw + this.recoilY, 0);
+      if (g.time - this.lastHurt > 6 && this.health < this.maxHealth) this.health = Math.min(this.maxHealth, this.health + 4 * dt);
+      return;
+    }
     if (this.alive) {
       // look
       const s = 0.0021 * this.sens * (1 - 0.4 * (this.aimK || 0));
@@ -109,7 +128,7 @@ export class Player {
     let eye = EYE + (this.air ? 0 : bob) - 0.62 * this.crouchK - 0.09 * this.landK, roll = this.lean + shx * 0.05;
     if (!this.alive) { const k = clamp(this.deathT / 0.9, 0, 1), e = k * k * (3 - 2 * k); eye = EYE - e * 1.4; roll += e * 0.9; }
     const rg = this.rig; roll += rg.roll;
-    c.position.set(this.pos.x + bobX * Math.cos(this.yaw) + rg.x, this.pos.y + eye + rg.y, this.pos.z - bobX * Math.sin(this.yaw));
+    c.position.set(this.pos.x + bobX * Math.cos(this.yaw) + rg.x, this.pos.y + eye + rg.y, this.pos.z - bobX * Math.sin(this.yaw) + (rg.z || 0));
     c.rotation.order = 'YXZ';
     c.rotation.set(this.pitch + this.recoilP + shy * 0.06 + rg.pitch, this.yaw + this.recoilY + shx * 0.06, roll);
   }

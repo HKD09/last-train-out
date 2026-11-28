@@ -26,5 +26,10 @@ export class Announcer {
       } catch (e) { /* speech is a nicety; never let it break the game */ }
     }, (delay + (chime ? 1.25 : 0)) * 1000);
   }
+  // the words alone, now (the recorded announcements use this when a clip could not be loaded)
+  speak(text) {
+    const A = this.game.audio; if (!this.synth || A.muted || A.volume <= 0.01 || this.game.silentVoice) return;
+    try { this.synth.cancel(); const u = new SpeechSynthesisUtterance(text); if (this.voice) u.voice = this.voice; u.lang = this.voice ? this.voice.lang : 'en-GB'; u.rate = 0.9; u.pitch = 0.92; u.volume = Math.min(1, 0.35 + A.volume * 0.75); this.synth.speak(u); } catch (e) { /* a nicety */ }
+  }
   stop() { clearTimeout(this.timer); try { if (this.synth) this.synth.cancel(); } catch (e) { /* ignore */ } }
 }
